@@ -420,7 +420,7 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
 {
     NSString *s = [self selectedText];
     (void)sender;
-    if (!s) { NSBeep(); return; }
+    if (!s || ![s length]) return;
     [[NSPasteboard generalPasteboard] declareTypes:
         [NSArray arrayWithObject:NSStringPboardType] owner:nil];
     [[NSPasteboard generalPasteboard] setString:s forType:NSStringPboardType];
