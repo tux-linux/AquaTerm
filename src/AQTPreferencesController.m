@@ -1,13 +1,47 @@
 #import "AQTPreferencesController.h"
 #import "AQTTheme.h"
 
+@interface AQTLabel : NSView {
+    NSString *text;
+}
+- (id)initWithFrame:(NSRect)frame text:(NSString *)t;
+@end
+
+@implementation AQTLabel
+
+- (id)initWithFrame:(NSRect)frame text:(NSString *)t
+{
+    self = [super initWithFrame:frame];
+    if (self) text = [t copy];
+    return self;
+}
+
+- (void)dealloc
+{
+    [text release];
+    [super dealloc];
+}
+
+- (void)drawRect:(NSRect)dirty
+{
+    NSDictionary *a = [NSDictionary dictionaryWithObjectsAndKeys:
+        [NSFont systemFontOfSize:12.0f], NSFontAttributeName,
+        [NSColor controlTextColor], NSForegroundColorAttributeName, nil];
+    NSSize sz = [text sizeWithAttributes:a];
+    NSPoint p = NSMakePoint(NSWidth([self bounds]) - sz.width,
+                            (NSHeight([self bounds]) - sz.height) / 2.0f);
+    [text drawAtPoint:p withAttributes:a];
+    (void)dirty;
+}
+
+@end
+
 @interface AQTPreferencesController (Private)
 - (void)buildUI;
 - (void)syncFromDefaults;
-- (NSTextField *)labelWithTitle:(NSString *)title frame:(NSRect)frame;
+- (void)addLabel:(NSString *)title frame:(NSRect)frame;
 - (void)addFont:(NSString *)name toPopup:(NSPopUpButton *)popup;
-- (void)addNumber:(int)value toPopup:(NSPopUpButton *)popup;
-- (void)selectTag:(int)value inPopup:(NSPopUpButton *)popup;
+- (void)reloadThemePopup;
 @end
 
 @implementation AQTPreferencesController
@@ -37,19 +71,11 @@
     [super dealloc];
 }
 
-- (NSTextField *)labelWithTitle:(NSString *)title frame:(NSRect)frame
+- (void)addLabel:(NSString *)title frame:(NSRect)frame
 {
-    NSTextField *t = [[NSTextField alloc] initWithFrame:frame];
-    [t setStringValue:title];
-    [t setBezeled:NO];
-    [t setDrawsBackground:NO];
-    [t setEditable:NO];
-    [t setSelectable:NO];
-    [t setAlignment:NSRightTextAlignment];
-    [t setFont:[NSFont systemFontOfSize:12.0f]];
-    [[[self window] contentView] addSubview:t];
-    [t release];
-    return t;
+    AQTLabel *l = [[AQTLabel alloc] initWithFrame:frame text:title];
+    [[[self window] contentView] addSubview:l];
+    [l release];
 }
 
 - (void)addFont:(NSString *)name toPopup:(NSPopUpButton *)popup
@@ -58,51 +84,36 @@
         [popup addItemWithTitle:name];
 }
 
-- (void)addNumber:(int)value toPopup:(NSPopUpButton *)popup
+- (void)reloadThemePopup
 {
-    NSString *title;
-    if (value > 0) title = [NSString stringWithFormat:@"+%d", value];
-    else title = [NSString stringWithFormat:@"%d", value];
-    [popup addItemWithTitle:title];
-    [[popup lastItem] setTag:value];
-}
-
-- (void)selectTag:(int)value inPopup:(NSPopUpButton *)popup
-{
-    int i;
-    for (i = 0; i < [popup numberOfItems]; i++) {
-        if ([[popup itemAtIndex:i] tag] == value) {
-            [popup selectItemAtIndex:i];
-            return;
-        }
-    }
-    [popup selectItemAtIndex:0];
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    NSString *tn = [d stringForKey:@"AQTThemeName"];
+    NSArray *names = [AQTTheme themeNames];
+    NSEnumerator *e = [names objectEnumerator];
+    NSString *n;
+    [themePopup removeAllItems];
+    while ((n = [e nextObject])) [themePopup addItemWithTitle:n];
+    if (tn && [themePopup indexOfItemWithTitle:tn] >= 0)
+        [themePopup selectItemWithTitle:tn];
+    else if ([themePopup numberOfItems] > 0)
+        [themePopup selectItemAtIndex:0];
 }
 
 - (void)buildUI
 {
     NSView *cv = [[self window] contentView];
-    NSTextField *label;
     NSButton *note;
     NSButton *apply, *close;
 
-    label = [self labelWithTitle:@"Theme:" frame:NSMakeRect(20, 318, 90, 20)];
-    (void)label;
-    themePopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(118, 313, 210, 26)
+    [self addLabel:@"Theme:" frame:NSMakeRect(20, 313, 88, 26)];
+    themePopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(118, 313, 320, 26)
                                             pullsDown:NO];
-    {
-        NSArray *names = [AQTTheme themeNames];
-        NSEnumerator *e = [names objectEnumerator];
-        NSString *n;
-        while ((n = [e nextObject])) [themePopup addItemWithTitle:n];
-    }
     [themePopup setTarget:self];
     [themePopup setAction:@selector(applySettings:)];
     [cv addSubview:themePopup];
     [themePopup release];
 
-    label = [self labelWithTitle:@"Font:" frame:NSMakeRect(20, 284, 90, 20)];
-    (void)label;
+    [self addLabel:@"Font:" frame:NSMakeRect(20, 279, 88, 26)];
     fontPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(118, 279, 210, 26)
                                            pullsDown:NO];
     [self addFont:@"Monaco" toPopup:fontPopup];
@@ -118,27 +129,23 @@
     [cv addSubview:fontPopup];
     [fontPopup release];
 
-    label = [self labelWithTitle:@"Size:" frame:NSMakeRect(20, 250, 90, 20)];
-    (void)label;
-    sizePopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(118, 245, 90, 26)
-                                           pullsDown:NO];
+    [self addLabel:@"Size:" frame:NSMakeRect(20, 245, 88, 26)];
+    sizeCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(118, 245, 90, 26)];
     {
-        static const int sizes[] = {9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24};
-        int i;
-        for (i = 0; i < (int)(sizeof(sizes) / sizeof(sizes[0])); i++) {
-            NSString *s = [NSString stringWithFormat:@"%d", sizes[i]];
-            [sizePopup addItemWithTitle:s];
-            [[sizePopup lastItem] setTag:sizes[i]];
-        }
+        NSArray *sizes = [NSArray arrayWithObjects:
+            @"9", @"10", @"11", @"12", @"13", @"14", @"16",
+            @"18", @"20", @"22", @"24", @"28", @"32", @"36", @"48", nil];
+        [sizeCombo addItemsWithObjectValues:sizes];
     }
-    [sizePopup setTarget:self];
-    [sizePopup setAction:@selector(applySettings:)];
-    [cv addSubview:sizePopup];
-    [sizePopup release];
+    [sizeCombo setEditable:YES];
+    [sizeCombo setCompletes:NO];
+    [sizeCombo setTarget:self];
+    [sizeCombo setAction:@selector(applySettings:)];
+    [cv addSubview:sizeCombo];
+    [sizeCombo release];
 
-    label = [self labelWithTitle:@"Weight:" frame:NSMakeRect(220, 250, 70, 20)];
-    (void)label;
-    weightPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(298, 245, 110, 26)
+    [self addLabel:@"Weight:" frame:NSMakeRect(220, 245, 70, 26)];
+    weightPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(298, 245, 140, 26)
                                              pullsDown:NO];
     [weightPopup addItemWithTitle:@"Regular"];
     [weightPopup addItemWithTitle:@"Bold"];
@@ -147,50 +154,48 @@
     [cv addSubview:weightPopup];
     [weightPopup release];
 
-    label = [self labelWithTitle:@"Line spacing:" frame:NSMakeRect(20, 216, 90, 20)];
-    (void)label;
-    linePopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(118, 211, 90, 26)
-                                           pullsDown:NO];
+    [self addLabel:@"Line spacing:" frame:NSMakeRect(20, 211, 88, 26)];
+    lineCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(118, 211, 90, 26)];
     {
-        static const int vals[] = {-1, 0, 1, 2, 3, 4, 6, 8};
-        int i;
-        for (i = 0; i < (int)(sizeof(vals) / sizeof(vals[0])); i++)
-            [self addNumber:vals[i] toPopup:linePopup];
+        NSArray *vals = [NSArray arrayWithObjects:
+            @"-4", @"-3", @"-2", @"-1", @"0", @"1", @"2", @"3",
+            @"4", @"6", @"8", @"12", nil];
+        [lineCombo addItemsWithObjectValues:vals];
     }
-    [linePopup setTarget:self];
-    [linePopup setAction:@selector(applySettings:)];
-    [linePopup setToolTip:@"Extra pixels per row; -1 tightens the default."];
-    [cv addSubview:linePopup];
-    [linePopup release];
+    [lineCombo setEditable:YES];
+    [lineCombo setCompletes:NO];
+    [lineCombo setToolTip:@"Extra pixels per row; -1 tightens the default."];
+    [lineCombo setTarget:self];
+    [lineCombo setAction:@selector(applySettings:)];
+    [cv addSubview:lineCombo];
+    [lineCombo release];
 
-    label = [self labelWithTitle:@"Letter spacing:" frame:NSMakeRect(220, 216, 70, 20)];
-    (void)label;
-    letterPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(298, 211, 90, 26)
-                                             pullsDown:NO];
+    [self addLabel:@"Letter spacing:" frame:NSMakeRect(196, 211, 94, 26)];
+    letterCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(298, 211, 90, 26)];
     {
-        static const int vals[] = {-1, 0, 1, 2, 3, 4};
-        int i;
-        for (i = 0; i < (int)(sizeof(vals) / sizeof(vals[0])); i++)
-            [self addNumber:vals[i] toPopup:letterPopup];
+        NSArray *vals = [NSArray arrayWithObjects:
+            @"-2", @"-1", @"0", @"1", @"2", @"3", @"4", @"6", nil];
+        [letterCombo addItemsWithObjectValues:vals];
     }
-    [letterPopup setTarget:self];
-    [letterPopup setAction:@selector(applySettings:)];
-    [letterPopup setToolTip:@"Extra pixels between cells."];
-    [cv addSubview:letterPopup];
-    [letterPopup release];
+    [letterCombo setEditable:YES];
+    [letterCombo setCompletes:NO];
+    [letterCombo setToolTip:@"Extra pixels between cells."];
+    [letterCombo setTarget:self];
+    [letterCombo setAction:@selector(applySettings:)];
+    [cv addSubview:letterCombo];
+    [letterCombo release];
 
-    label = [self labelWithTitle:@"Shell:" frame:NSMakeRect(20, 176, 90, 20)];
-    (void)label;
+    [self addLabel:@"Shell:" frame:NSMakeRect(20, 171, 88, 26)];
     shellField = [[NSTextField alloc] initWithFrame:NSMakeRect(118, 171, 320, 26)];
-    [shellField setFont:[NSFont userFixedPitchFontOfSize:11.0f]];
+    [shellField setFont:[NSFont systemFontOfSize:12.0f]];
+    [[shellField cell] setPlaceholderString:@"$SHELL"];
     [shellField setToolTip:@"Absolute path to the shell. Empty uses $SHELL."];
     [cv addSubview:shellField];
     [shellField release];
 
-    label = [self labelWithTitle:@"Scrollback:" frame:NSMakeRect(20, 138, 90, 20)];
-    (void)label;
+    [self addLabel:@"Scrollback:" frame:NSMakeRect(20, 133, 88, 26)];
     scrollField = [[NSTextField alloc] initWithFrame:NSMakeRect(118, 133, 90, 26)];
-    [scrollField setFont:[NSFont userFixedPitchFontOfSize:11.0f]];
+    [scrollField setFont:[NSFont systemFontOfSize:12.0f]];
     [scrollField setToolTip:@"Number of lines kept above the viewport."];
     [cv addSubview:scrollField];
     [scrollField release];
@@ -209,10 +214,10 @@
     [cv addSubview:oscCheck];
     [oscCheck release];
 
-    note = [[NSButton alloc] initWithFrame:NSMakeRect(118, 42, 320, 20)];
+    note = [[NSButton alloc] initWithFrame:NSMakeRect(20, 42, 418, 20)];
     [note setButtonType:NSMomentaryPushButton];
     [note setBordered:NO];
-    [note setTitle:@"Changes apply to existing terminals immediately."];
+    [note setTitle:@"Changes apply immediately. Restart to pick up edited theme files."];
     [note setFont:[NSFont systemFontOfSize:10.0f]];
     [note setEnabled:NO];
     [cv addSubview:note];
@@ -239,21 +244,22 @@
 - (void)syncFromDefaults
 {
     NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
-    NSString *tn = [d stringForKey:@"AQTThemeName"];
     NSString *fn = [d stringForKey:@"AQTFontName"];
     NSString *fw = [d stringForKey:@"AQTFontWeight"];
     float fs = [d floatForKey:@"AQTFontSize"];
     int size = (int)(fs + 0.5f);
 
-    if (tn) [themePopup selectItemWithTitle:tn];
+    [self reloadThemePopup];
     if (fn && [fontPopup indexOfItemWithTitle:fn] >= 0)
         [fontPopup selectItemWithTitle:fn];
     if (size < 6) size = 11;
-    [self selectTag:size inPopup:sizePopup];
+    [sizeCombo setStringValue:[NSString stringWithFormat:@"%d", size]];
     if (fw && [weightPopup indexOfItemWithTitle:fw] >= 0)
         [weightPopup selectItemWithTitle:fw];
-    [self selectTag:(int)[d integerForKey:@"AQTLineSpacing"] inPopup:linePopup];
-    [self selectTag:(int)[d integerForKey:@"AQTLetterSpacing"] inPopup:letterPopup];
+    [lineCombo setStringValue:[NSString stringWithFormat:@"%d",
+        (int)[d integerForKey:@"AQTLineSpacing"]]];
+    [letterCombo setStringValue:[NSString stringWithFormat:@"%d",
+        (int)[d integerForKey:@"AQTLetterSpacing"]]];
     [shellField setStringValue:([d stringForKey:@"AQTShellPath"]
                                 ? [d stringForKey:@"AQTShellPath"] : @"")];
     [scrollField setStringValue:[NSString stringWithFormat:@"%d",
@@ -273,20 +279,33 @@
 {
     NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
     int sb = [[scrollField stringValue] intValue];
+    int size = [[sizeCombo stringValue] intValue];
+    float line = [[lineCombo stringValue] floatValue];
+    float letter = [[letterCombo stringValue] floatValue];
     (void)sender;
     if (sb < 100) sb = 5000;
+    if (size < 6) size = 11;
+    if (size > 72) size = 72;
+    if (line < -4.0f) line = -4.0f;
+    if (line > 32.0f) line = 32.0f;
+    if (letter < -2.0f) letter = -2.0f;
+    if (letter > 16.0f) letter = 16.0f;
 
     [d setObject:[[themePopup selectedItem] title] forKey:@"AQTThemeName"];
     [d setObject:[[fontPopup selectedItem] title] forKey:@"AQTFontName"];
-    [d setInteger:[[sizePopup selectedItem] tag] forKey:@"AQTFontSize"];
+    [d setInteger:size forKey:@"AQTFontSize"];
     [d setObject:[[weightPopup selectedItem] title] forKey:@"AQTFontWeight"];
-    [d setInteger:[[linePopup selectedItem] tag] forKey:@"AQTLineSpacing"];
-    [d setInteger:[[letterPopup selectedItem] tag] forKey:@"AQTLetterSpacing"];
+    [d setInteger:(int)line forKey:@"AQTLineSpacing"];
+    [d setInteger:(int)letter forKey:@"AQTLetterSpacing"];
     [d setObject:[shellField stringValue] forKey:@"AQTShellPath"];
     [d setInteger:sb forKey:@"AQTScrollback"];
     [d setBool:([metaCheck state] == NSOnState) forKey:@"AQTOptionAsMeta"];
     [d setBool:([oscCheck state] == NSOnState) forKey:@"AQTAllowOSC52"];
     [d synchronize];
+
+    [sizeCombo setStringValue:[NSString stringWithFormat:@"%d", size]];
+    [lineCombo setStringValue:[NSString stringWithFormat:@"%d", (int)line]];
+    [letterCombo setStringValue:[NSString stringWithFormat:@"%d", (int)letter]];
     [scrollField setStringValue:[NSString stringWithFormat:@"%d", sb]];
 
     [[NSNotificationCenter defaultCenter]

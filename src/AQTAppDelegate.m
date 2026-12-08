@@ -1,6 +1,7 @@
 #import "AQTAppDelegate.h"
 #import "AQTWindowController.h"
 #import "AQTPreferencesController.h"
+#import "AQTTheme.h"
 
 static NSMenuItem *add_item(NSMenu *m, NSString *title, SEL action,
                             NSString *key, unsigned mask, id target)
@@ -13,6 +14,10 @@ static NSMenuItem *add_item(NSMenu *m, NSString *title, SEL action,
     [it release];
     return it;
 }
+
+@interface AQTAppDelegate (Private)
+- (void)setThemeName:(NSString *)name;
+@end
 
 @implementation AQTAppDelegate
 
@@ -99,8 +104,15 @@ static NSMenuItem *add_item(NSMenu *m, NSString *title, SEL action,
     [view addItem:sub];
     {
         NSMenu *tm = [[NSMenu alloc] initWithTitle:@"Theme"];
-        add_item(tm, @"Light (Aqua)", @selector(themeLight:), @"", 0, self);
-        add_item(tm, @"Dark", @selector(themeDark:), @"", 0, self);
+        NSArray *names = [AQTTheme themeNames];
+        NSEnumerator *ne = [names objectEnumerator];
+        NSString *tn;
+        while ((tn = [ne nextObject])) {
+            NSMenuItem *ti = add_item(tm, tn, @selector(selectTheme:), @"", 0, self);
+            [ti setRepresentedObject:tn];
+        }
+        [tm addItem:[NSMenuItem separatorItem]];
+        add_item(tm, @"Reveal Themes Folder", @selector(revealThemes:), @"", 0, self);
         [sub setSubmenu:tm];
         [tm release];
     }
@@ -273,16 +285,26 @@ static NSMenuItem *add_item(NSMenu *m, NSString *title, SEL action,
     while ((wc = [e nextObject])) [wc applyThemeName:name];
 }
 
-- (void)themeLight:(id)sender { (void)sender; [self setThemeName:@"Light"]; }
-- (void)themeDark:(id)sender { (void)sender; [self setThemeName:@"Dark"]; }
+- (void)selectTheme:(id)sender
+{
+    NSString *n = [sender representedObject];
+    if (!n) n = [sender title];
+    if (n) [self setThemeName:n];
+}
+
+- (void)revealThemes:(id)sender
+{
+    (void)sender;
+    [[NSWorkspace sharedWorkspace] openFile:[AQTTheme themesDirectory]];
+}
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item
 {
     SEL a = [item action];
-    if (a == @selector(themeLight:) || a == @selector(themeDark:)) {
+    if (a == @selector(selectTheme:)) {
         NSString *t = [[NSUserDefaults standardUserDefaults] stringForKey:@"AQTThemeName"];
-        BOOL light = [t isEqualToString:@"Light"];
-        [item setState:((a == @selector(themeLight:)) == light) ? NSOnState : NSOffState];
+        BOOL on = [[item representedObject] isEqualToString:t];
+        [item setState:(on ? NSOnState : NSOffState)];
         return YES;
     }
     return YES;

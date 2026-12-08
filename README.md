@@ -11,9 +11,17 @@ menus, and preferences are AppKit.
 
 ## Features
 
-- Aqua-style tabbed window with a custom tab strip, close buttons, and `+`.
+- Aqua-style tabbed window with a brushed-metal tab strip, close buttons, and `+`.
+  The tab strip hides automatically when there is only one tab.
 - Nested split panes (left/right and top/bottom) inside each tab.
-- Light (Terminal.app-like white) and Dark themes.
+- Pane headers with a grip: drag a pane onto another pane to swap their
+  contents (iTerm2-style rearrangement within a tab). Split dividers are
+  slightly thicker and have a grab grip.
+- Native Aqua `NSScroller` on the right of every terminal pane, with a
+  graphite tint. It updates live with scrollback.
+- Light (Terminal.app-like white), Dark, and user-defined themes.
+- Custom themes are loaded from
+  `~/Library/Application Support/AquaTerm/Themes/*.theme`.
 - VT100/xterm parser with:
   - UTF-8 input, wide characters, box drawing, and DEC special graphics.
   - 16-color, 256-color, and 24-bit truecolor SGR.
@@ -27,6 +35,8 @@ menus, and preferences are AppKit.
 - Drag and drop file paths into the terminal (shell-quoted).
 - Input method (IME) marked text support.
 - Font family, size, weight, line spacing, and letter spacing controls.
+  Size and spacing use editable combo boxes, so any value can be typed.
+- A shell that exits closes its pane, or its tab when it is the only pane.
 - Local shells only. There is deliberately no built-in SSH launcher; type
   `ssh` in the terminal as usual.
 
@@ -90,24 +100,67 @@ tab). These are NSUserDefaults argument-domain keys.
 Terminal keys: arrows, Home/End, PageUp/PageDown, F1–F12, Option-as-Meta
 (optional), Ctrl+letter, Shift+Tab, etc.
 
+Drag a split divider to resize panes. Drag a pane's header (the grip + title
+strip) onto another pane in the same tab to swap the two panes. The native
+scrollbar on the right scrolls the scrollback; Shift+PageUp/PageDown also work.
+
 ## Screenshots
 
 | | |
 | --- | --- |
 | ![Light](screenshots/light.png) | ![Dark](screenshots/dark.png) |
 | ![256 colors](screenshots/colors.png) | ![Split panes](screenshots/splits.png) |
+| ![One tab](screenshots/one-tab.png) | ![Preferences](screenshots/preferences.png) |
 
-![Preferences](screenshots/preferences.png)
+## Custom themes
+
+Create `~/Library/Application Support/AquaTerm/Themes/YourName.theme`
+(AquaTerm creates the folder and a `README.txt` on first launch). The
+filename without `.theme` is the name shown in **View → Theme** and in
+Preferences. Restart AquaTerm after adding or editing a theme.
+
+Example:
+
+```ini
+background = #0b1020
+foreground = #d8e0f0
+cursor = #ffcc66
+selection = #2a4a78
+selectionForeground = #ffffff
+
+color0 = #101828
+color1 = #ff6b6b
+color2 = #6bff95
+color3 = #ffd166
+color4 = #6bb6ff
+color5 = #d58cff
+color6 = #5ff0e0
+color7 = #d8e0f0
+color8 = #4a5878
+color9 = #ff9a9a
+color10 = #9affb5
+color11 = #ffe08a
+color12 = #9acbff
+color13 = #e6b3ff
+color14 = #a0fff5
+color15 = #ffffff
+```
+
+Colors may be `#rgb`, `#rrggbb`, or `r,g,b` with components 0–255.
+Themes whose filename contains `dark` start from the Dark palette;
+others start from Light. A ready-to-copy sample is in
+[`themes/Midnight Aqua.theme`](themes/Midnight%20Aqua.theme). The
+`View → Theme → Reveal Themes Folder` menu item opens the folder in Finder.
 
 ## Preferences
 
 Open with **Cmd+,**. Settings apply immediately to existing terminals:
 
-- Theme: Light or Dark.
+- Theme (including custom themes).
 - Font family and size.
 - Weight: Regular or Bold.
-- Line spacing: -1 to +8 extra pixels per row.
-- Letter spacing: -1 to +4 extra pixels per cell.
+- Line spacing: editable, extra pixels per row.
+- Letter spacing: editable, extra pixels per cell.
 - Shell path (empty means `$SHELL`).
 - Scrollback line count.
 - Option as Meta.
@@ -128,6 +181,8 @@ Expected output ends with `ALL TESTS PASSED`.
 
 - Tiger only; no attempt is made to support 10.5+ as a minimum target.
 - No tab reordering, torn-off tabs, or native Tiger full-screen mode.
+- Pane drag rearranges panes within the current tab by swapping sessions;
+  it does not move tabs between windows or reorder tabs.
 - No inline images (sixel/iTerm2), no ligatures, no transparency/blur.
 - The font is a single family; missing glyphs fall back to the system font.
 - When the binary is launched directly from a remote SSH shell for testing,
@@ -152,6 +207,7 @@ src/main.m                    app startup, defaults, NSApplication run loop
 Info.plist                    bundle metadata
 build.sh                      gcc build script
 tests/vt_test.c               standalone parser/screen tests
+themes/Midnight Aqua.theme    sample custom theme
 ```
 
 See [DEVELOPMENT.md](DEVELOPMENT.md) for architecture and porting notes.

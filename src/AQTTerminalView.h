@@ -6,6 +6,10 @@
 @protocol AQTTerminalViewDelegate
 - (void)terminalViewDidBecomeActive:(AQTTerminalView *)view;
 - (void)terminalView:(AQTTerminalView *)view didChangeTitle:(NSString *)title;
+- (void)terminalViewDidExit:(AQTTerminalView *)view;
+- (void)terminalViewBeginPaneDrag:(AQTTerminalView *)view;
+- (void)terminalView:(AQTTerminalView *)view paneDragMovedToScreen:(NSPoint)p;
+- (void)terminalView:(AQTTerminalView *)view endPaneDragAtScreen:(NSPoint)p;
 @end
 
 @interface AQTTerminalView : NSView {
@@ -29,6 +33,9 @@
     BOOL fontWeightBold;
     float lineSpacing;
     float letterSpacing;
+    NSScroller *scroller;
+    BOOL dropHighlight;
+    BOOL paneDragging;
 }
 - (id)initWithFrame:(NSRect)frame session:(AQTSession *)s
            delegate:(id<AQTTerminalViewDelegate>)d;
@@ -47,4 +54,7 @@
 - (void)paste:(id)sender;
 - (void)selectAll:(id)sender;
 - (void)applyPreferences;
+- (void)refreshLayout;
+- (void)setDropHighlight:(BOOL)on;
+- (void)takeSession:(AQTSession *)s;
 @end

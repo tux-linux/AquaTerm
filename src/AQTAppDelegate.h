@@ -21,8 +21,8 @@
 - (void)previousTab:(id)sender;
 - (void)focusNextPane:(id)sender;
 - (void)focusPreviousPane:(id)sender;
-- (void)themeLight:(id)sender;
-- (void)themeDark:(id)sender;
+- (void)selectTheme:(id)sender;
+- (void)revealThemes:(id)sender;
 - (void)showPreferences:(id)sender;
 - (void)showAbout:(id)sender;
 - (void)showHelp:(id)sender;

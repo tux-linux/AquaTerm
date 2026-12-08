@@ -3,10 +3,10 @@
 @interface AQTPreferencesController : NSWindowController {
     NSPopUpButton *themePopup;
     NSPopUpButton *fontPopup;
-    NSPopUpButton *sizePopup;
+    NSComboBox *sizeCombo;
     NSPopUpButton *weightPopup;
-    NSPopUpButton *linePopup;
-    NSPopUpButton *letterPopup;
+    NSComboBox *lineCombo;
+    NSComboBox *letterCombo;
     NSTextField *shellField;
     NSTextField *scrollField;
     NSButton *metaCheck;

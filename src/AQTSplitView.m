@@ -15,12 +15,33 @@
     [self setDelegate:self];
 }
 
-- (float)dividerThickness { return 1.0f; }
+- (float)dividerThickness { return 3.0f; }
 
 - (void)drawDividerInRect:(NSRect)r
 {
-    [[NSColor colorWithCalibratedWhite:0.62f alpha:1.0f] set];
+    [[NSColor colorWithCalibratedWhite:0.68f alpha:1.0f] set];
     NSRectFill(r);
+    if ([self isVertical]) {
+        float cy = NSMidY(r);
+        [[NSColor colorWithCalibratedWhite:0.92f alpha:0.9f] set];
+        NSRectFill(NSMakeRect(r.origin.x, r.origin.y, 1.0f, r.size.height));
+        [[NSColor colorWithCalibratedWhite:0.48f alpha:1.0f] set];
+        NSRectFill(NSMakeRect(r.origin.x + 2.0f, r.origin.y, 1.0f, r.size.height));
+        [[NSColor colorWithCalibratedWhite:0.45f alpha:0.7f] set];
+        NSRectFill(NSMakeRect(r.origin.x + 1.0f, cy - 8.0f, 1.0f, 5.0f));
+        NSRectFill(NSMakeRect(r.origin.x + 1.0f, cy - 1.0f, 1.0f, 5.0f));
+        NSRectFill(NSMakeRect(r.origin.x + 1.0f, cy + 6.0f, 1.0f, 5.0f));
+    } else {
+        float cx = NSMidX(r);
+        [[NSColor colorWithCalibratedWhite:0.92f alpha:0.9f] set];
+        NSRectFill(NSMakeRect(r.origin.x, r.origin.y, r.size.width, 1.0f));
+        [[NSColor colorWithCalibratedWhite:0.48f alpha:1.0f] set];
+        NSRectFill(NSMakeRect(r.origin.x, r.origin.y + 2.0f, r.size.width, 1.0f));
+        [[NSColor colorWithCalibratedWhite:0.45f alpha:0.7f] set];
+        NSRectFill(NSMakeRect(cx - 8.0f, r.origin.y + 1.0f, 5.0f, 1.0f));
+        NSRectFill(NSMakeRect(cx - 1.0f, r.origin.y + 1.0f, 5.0f, 1.0f));
+        NSRectFill(NSMakeRect(cx + 6.0f, r.origin.y + 1.0f, 5.0f, 1.0f));
+    }
 }
 
 - (float)splitView:(NSSplitView *)sender constrainMinCoordinate:(float)p

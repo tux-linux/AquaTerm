@@ -9,6 +9,7 @@
     BOOL paletteBuilt;
 }
 + (NSArray *)themeNames;
++ (NSString *)themesDirectory;
 + (AQTTheme *)themeNamed:(NSString *)n;
 - (NSString *)name;
 - (NSColor *)background;

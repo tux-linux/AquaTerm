@@ -15,6 +15,9 @@
 - (AQTTab *)tabForView:(NSView *)v;
 - (void)splitActive:(BOOL)vertical;
 - (void)focusPaneByDelta:(int)delta;
+- (void)layoutContent;
+- (AQTTerminalView *)paneAtScreenPoint:(NSPoint)p;
+- (void)swapPane:(AQTTerminalView *)a withPane:(AQTTerminalView *)b;
 @end
 
 @implementation AQTTab
@@ -179,6 +182,7 @@
     AQTTab *old = [self currentTab];
     AQTTab *t;
     if (index < 0 || index >= (int)[tabs count]) return;
+    [self layoutContent];
     if (old && [old rootView] && [[old rootView] superview] == container)
         [[old rootView] removeFromSuperview];
     selectedIndex = index;
@@ -222,6 +226,22 @@
     [tabBar setTitles:titles selectedIndex:selectedIndex];
     t = [self currentTab];
     if (t && [[t title] length]) [[self window] setTitle:[t title]];
+    [self layoutContent];
+}
+
+- (void)layoutContent
+{
+    NSRect cb = [contentView bounds];
+    BOOL show = ([tabs count] > 1);
+    [tabBar setHidden:!show];
+    if (show) {
+        [tabBar setFrame:NSMakeRect(0, cb.size.height - 26.0f,
+                                    cb.size.width, 26.0f)];
+        [container setFrame:NSMakeRect(0, 0, cb.size.width,
+                                       cb.size.height - 26.0f)];
+    } else {
+        [container setFrame:cb];
+    }
 }
 
 
@@ -297,6 +317,7 @@
     else if (idx == selectedIndex && selectedIndex >= (int)[tabs count])
         selectedIndex = (int)[tabs count] - 1;
     if (selectedIndex < 0) selectedIndex = 0;
+    [self layoutContent];
     t = [self currentTab];
     if (t) {
         [[t rootView] setFrame:[container bounds]];
@@ -360,6 +381,8 @@
     [pane setNeedsDisplay:YES];
     [nv setNeedsDisplay:YES];
     [sp setNeedsDisplay:YES];
+    [pane refreshLayout];
+    [nv refreshLayout];
     [pane release];
     [sp release];
     [tab setActivePane:nv];
@@ -415,6 +438,8 @@
                 [(NSSplitView *)grand adjustSubviews];
         }
         [sibling setNeedsDisplay:YES];
+        if ([sibling isKindOfClass:[AQTTerminalView class]])
+            [(AQTTerminalView *)sibling refreshLayout];
         [sibling release];
         {
             AQTTerminalView *np = [self firstPaneInView:sibling];
@@ -528,6 +553,81 @@
     if (!t) return;
     [t refreshTitle];
     if (t == [self currentTab]) [self updateTabBar];
+}
+
+- (void)terminalViewDidExit:(AQTTerminalView *)view
+{
+    AQTTab *t = [self tabForView:view];
+    int idx;
+    if (!t) return;
+    [t setActivePane:view];
+    idx = (int)[tabs indexOfObject:t];
+    if (idx >= 0) [self showTabIndex:idx];
+    [self closePaneOrTab:nil];
+}
+
+- (AQTTerminalView *)paneAtScreenPoint:(NSPoint)p
+{
+    NSPoint win = [[self window] convertScreenToBase:p];
+    NSView *hit = [[[self window] contentView] hitTest:win];
+    while (hit && ![hit isKindOfClass:[AQTTerminalView class]])
+        hit = [hit superview];
+    return (AQTTerminalView *)hit;
+}
+
+- (void)terminalViewBeginPaneDrag:(AQTTerminalView *)view
+{
+    dragSource = view;
+    dragTarget = nil;
+}
+
+- (void)terminalView:(AQTTerminalView *)view paneDragMovedToScreen:(NSPoint)p
+{
+    AQTTerminalView *t = [self paneAtScreenPoint:p];
+    if (t == view) t = nil;
+    if (t && [self tabForView:t] != [self tabForView:view]) t = nil;
+    if (t != dragTarget) {
+        [dragTarget setDropHighlight:NO];
+        dragTarget = t;
+        [dragTarget setDropHighlight:YES];
+    }
+}
+
+- (void)terminalView:(AQTTerminalView *)view endPaneDragAtScreen:(NSPoint)p
+{
+    AQTTerminalView *t = [self paneAtScreenPoint:p];
+    if (t == view) t = nil;
+    if (t && [self tabForView:t] != [self tabForView:view]) t = nil;
+    [dragTarget setDropHighlight:NO];
+    [t setDropHighlight:NO];
+    if (t) {
+        [self swapPane:view withPane:t];
+    }
+    dragTarget = nil;
+    dragSource = nil;
+}
+
+- (void)swapPane:(AQTTerminalView *)a withPane:(AQTTerminalView *)b
+{
+    AQTTab *t = [self tabForView:a];
+    AQTSession *sa, *sb;
+    if (!t || a == b || t != [self tabForView:b]) return;
+    sa = [[a session] retain];
+    sb = [[b session] retain];
+    [a takeSession:sb];
+    [b takeSession:sa];
+    [sa release];
+    [sb release];
+    [t setActivePane:b];
+    [t refreshTitle];
+    [[self window] makeFirstResponder:b];
+    [self updateTabBar];
+}
+
+- (void)windowDidResize:(NSNotification *)n
+{
+    (void)n;
+    [self layoutContent];
 }
 
 - (void)windowDidBecomeKey:(NSNotification *)n

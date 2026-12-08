@@ -80,13 +80,32 @@ The view owns keyboard handling (arrows, function keys, Ctrl combinations,
 Option-as-Meta), mouse reporting (X10/SGR/urxvt encodings), drag selection,
 scroll wheel, drag/drop, and the `NSTextInput` methods needed for IME.
 
+When a terminal is part of a split, it draws a 14 px pane header with a grip
+and the session title. The header is the drag handle for pane rearrangement.
+A native graphite `NSScroller` is a subview on the right; the grid width
+reserves its width, and the scroller's knob proportion tracks
+`rows / scrollback line count`.
+
+Mouse reporting sends raw bytes for X10 encoding (not `%c`/`stringWithFormat`,
+which would UTF-8-expand high coordinates) and SGR/urxvt strings for those
+encodings. The view accepts the first mouse click and enables mouse-moved
+events for button-drag/any-motion modes.
+
 ### Window, tabs, splits
 
 `AQTWindowController` owns a tab bar and a container. Each `AQTTab` holds a
-root view and the active pane. Splitting wraps the active terminal in an
-`AQTSplitView` with the old pane and a new session. Closing a pane promotes
-its sibling; closing the last pane closes the tab. Splits can nest
-arbitrarily.
+root view and the active pane. The tab bar hides itself when there is only one
+tab; the container then occupies the full content area. Splitting wraps the
+active terminal in an `AQTSplitView` with the old pane and a new session.
+Closing a pane promotes its sibling; closing the last pane closes the tab; a
+shell that exits closes its pane/tab through
+`terminalViewDidExit:`. Splits can nest arbitrarily.
+
+Pane rearrangement is a session swap: dragging a pane header onto another
+pane in the same tab swaps the two `AQTSession` objects between the
+`AQTTerminalView`s (`takeSession:`), resizes each PTY to its new view, and
+updates the tab title/focus. This avoids reparenting the view tree and keeps
+nested layouts intact. A blue 2 px border highlights the drop target.
 
 The tab bar is a custom `NSView` that draws Aqua-style rounded tabs, close
 buttons, and a `+` button. It uses `NSTrackingRect` instead of
@@ -98,6 +117,18 @@ buttons, and a `+` button. It uses `NSTrackingRect` instead of
 either a palette index, `AQT_RGB(r,g,b)`, or `AQT_COLOR_DEFAULT`; the view
 resolves them lazily. Selection colors, cursor color, and reverse video are
 handled at draw time.
+
+Custom themes live in `~/Library/Application Support/AquaTerm/Themes/*.theme`.
+`+themeNames` scans the folder; `-initWithName:` starts from Light (or Dark if
+the name contains "dark") and applies `background`, `foreground`, `cursor`,
+`selection`, `selectionForeground`, and `color0`–`color15` overrides. Colors
+accept `#rgb`, `#rrggbb`, or `r,g,b` (0–255). The Theme menu is built from
+`+themeNames` at launch, and the Preferences popup reloads the list each time
+it is shown. A `README.txt` is written into the folder on first access.
+
+The tab strip is a custom `NSView` with a tiled brushed-metal `NSImage`
+pattern, top-rounded Aqua tab paths, vertical gradients, close buttons, and a
+`+` button. The window itself uses the standard Aqua title bar.
 
 ## Tiger / gcc 4.0 compatibility notes
 
@@ -130,6 +161,10 @@ These are real issues encountered while building on 10.4.11:
   This is why the app menu item and submenu titles are empty strings; the
   system substitutes the application name in bold.
 - `forkpty()` is in libc on Tiger; there is no `-lutil` to link.
+- `NSRectFill()` uses the copy compositing operation, so an `NSColor` with
+  alpha will punch a transparent hole rather than blend. Use
+  `NSRectFillUsingOperation(rect, NSCompositeSourceOver)` for translucent
+  header/highlight fills.
 - gcc 4.0 warns about non-ASCII characters in CFString literals. Use octal
   escapes or `%C` formatting for characters such as the ellipsis.
 - `NSUInteger`/`CGFloat` in source will compile on modern SDKs but fail on
@@ -167,6 +202,16 @@ normal double-clickable `.app`.
     tab and pane actions.
   - Cmd+, opens Preferences; changing font size/weight/line spacing should
     reflow every open terminal immediately.
+  - With one tab the tab strip is hidden; Cmd+T shows it, and `exit` in the
+    new shell closes the tab again.
+  - Drag a split divider to resize. Drag a pane header onto the other pane to
+    swap their sessions.
+  - In `nvim` or `vim` with `:set mouse=a`, click to position the cursor,
+    select with the mouse, and scroll. A quick raw test is:
+    `printf '\033[?1002h\033[?1006h'; cat -v` and click; it should print
+    `^[[<0;x;yM` / `^[[<0;x;ym`.
+  - Add `~/Library/Application Support/AquaTerm/Themes/Test.theme`, restart,
+    and confirm it appears under View → Theme and in Preferences.
 
 Note: when the app is launched directly from an SSH shell rather than Finder,
 the WindowServer is reachable but the desktop pasteboard service may not be.

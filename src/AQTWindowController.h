@@ -28,6 +28,8 @@
     NSMutableArray *tabs;
     int selectedIndex;
     AQTTheme *theme;
+    AQTTerminalView *dragSource;
+    AQTTerminalView *dragTarget;
 }
 - (id)init;
 - (AQTTerminalView *)activePane;

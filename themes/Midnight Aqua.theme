@@ -1,0 +1,28 @@
+# Midnight Aqua - a sample AquaTerm custom theme.
+# Copy this file to:
+#   ~/Library/Application Support/AquaTerm/Themes/Midnight Aqua.theme
+# then restart AquaTerm. The name shown in the Theme menu is the
+# filename without the .theme extension.
+
+background = #0b1020
+foreground = #d8e0f0
+cursor = #ffcc66
+selection = #2a4a78
+selectionForeground = #ffffff
+
+color0 = #101828
+color1 = #ff6b6b
+color2 = #6bff95
+color3 = #ffd166
+color4 = #6bb6ff
+color5 = #d58cff
+color6 = #5ff0e0
+color7 = #d8e0f0
+color8 = #4a5878
+color9 = #ff9a9a
+color10 = #9affb5
+color11 = #ffe08a
+color12 = #9acbff
+color13 = #e6b3ff
+color14 = #a0fff5
+color15 = #ffffff
