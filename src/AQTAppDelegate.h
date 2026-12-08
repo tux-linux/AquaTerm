@@ -1,0 +1,29 @@
+#import <Cocoa/Cocoa.h>
+
+@class AQTWindowController, AQTPreferencesController;
+
+@interface AQTAppDelegate : NSObject {
+    NSMutableArray *controllers;
+    AQTPreferencesController *prefs;
+    BOOL demoMode;
+    BOOL demoDark;
+}
+- (AQTWindowController *)keyController;
+- (void)installMenu;
+- (void)newWindow:(id)sender;
+- (void)newTab:(id)sender;
+- (void)splitVertical:(id)sender;
+- (void)splitHorizontal:(id)sender;
+- (void)closePaneOrTab:(id)sender;
+- (void)closeWindowAction:(id)sender;
+- (void)selectTab:(id)sender;
+- (void)nextTab:(id)sender;
+- (void)previousTab:(id)sender;
+- (void)focusNextPane:(id)sender;
+- (void)focusPreviousPane:(id)sender;
+- (void)themeLight:(id)sender;
+- (void)themeDark:(id)sender;
+- (void)showPreferences:(id)sender;
+- (void)showAbout:(id)sender;
+- (void)showHelp:(id)sender;
+@end
