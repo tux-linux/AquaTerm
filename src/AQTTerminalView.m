@@ -1,0 +1,1380 @@
+#import "AQTTerminalView.h"
+#import "AQTSession.h"
+#import "AQTTheme.h"
+#import <math.h>
+
+static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
+{
+    NSFont *f = nil;
+    if (name && [name length]) f = [NSFont fontWithName:name size:size];
+    if (!f) f = [NSFont userFixedPitchFontOfSize:size];
+    if (!f) f = [NSFont systemFontOfSize:size];
+    if (bold && f) {
+        NSFont *b = [[NSFontManager sharedFontManager]
+                        convertFont:f toHaveTrait:NSBoldFontMask];
+        if (b) f = b;
+    }
+    return f;
+}
+
+@interface AQTTerminalView (Private)
+- (void)rebuildFonts;
+- (void)recalcMetrics;
+- (void)updateGridSize;
+- (void)startTimers;
+- (void)stopTimers;
+- (void)drawTick:(NSTimer *)t;
+- (void)blinkTick:(NSTimer *)t;
+- (void)prefsChanged:(NSNotification *)n;
+- (int)maxScrollOffset;
+- (void)scrollToLine:(int)o;
+- (BOOL)selectionRangeForSeq:(uint64_t)seq start:(int *)sp end:(int *)ep;
+- (NSColor *)cellBackground:(AQTCell *)c selected:(BOOL)sel;
+- (NSColor *)cellForeground:(AQTCell *)c selected:(BOOL)sel;
+- (NSDictionary *)attributesForFont:(NSFont *)f color:(NSColor *)fg
+                              attrs:(uint16_t)a;
+- (BOOL)cellForPoint:(NSPoint)p row:(int *)row col:(int *)col;
+- (uint64_t)seqAtRow:(int)row;
+- (uint32_t)linkAtRow:(int)row col:(int)col;
+- (void)sendMouse:(int)button row:(int)row col:(int)col press:(BOOL)press
+            motion:(BOOL)motion;
+- (void)startSelectionAtRow:(int)row col:(int)col;
+- (void)extendSelectionToRow:(int)row col:(int)col;
+- (int)modifierNumber:(unsigned)flags;
+- (void)sendArrow:(char)final flags:(unsigned)flags;
+- (void)sendTilde:(int)code flags:(unsigned)flags;
+- (void)sendFunction:(int)n flags:(unsigned)flags;
+@end
+
+@implementation AQTTerminalView
+
+- (id)initWithFrame:(NSRect)frame session:(AQTSession *)s
+           delegate:(id<AQTTerminalViewDelegate>)d
+{
+    self = [super initWithFrame:frame];
+    if (!self) return nil;
+    NSUserDefaults *defs = [NSUserDefaults standardUserDefaults];
+    NSString *tn = [defs stringForKey:@"AQTThemeName"];
+    NSString *fn = [defs stringForKey:@"AQTFontName"];
+    float fs = [defs floatForKey:@"AQTFontSize"];
+    session = [s retain];
+    delegate = d;
+    theme = [[AQTTheme themeNamed:(tn ? tn : @"Light")] retain];
+    if (fs < 6.0f) fs = 11.0f;
+    fontSize = fs;
+    fontWeightBold = [[defs stringForKey:@"AQTFontWeight"] isEqualToString:@"Bold"];
+    lineSpacing = [defs floatForKey:@"AQTLineSpacing"];
+    letterSpacing = [defs floatForKey:@"AQTLetterSpacing"];
+    font = [make_mono_font(fn ? fn : @"Monaco", fs, fontWeightBold) retain];
+    optionAsMeta = [defs boolForKey:@"AQTOptionAsMeta"];
+    cellW = 7.0f;
+    cellH = 13.0f;
+    cols = rows = 0;
+    scrollOffset = 0;
+    lastAppended = 0;
+    selAnchorSeq = selHeadSeq = 0;
+    caretOn = YES;
+    focused = NO;
+    hasTracking = NO;
+    markedText = nil;
+    [self setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
+    [self registerForDraggedTypes:[NSArray arrayWithObject:NSFilenamesPboardType]];
+    [self rebuildFonts];
+    [self recalcMetrics];
+    [session setDelegate:(id)self];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+        selector:@selector(prefsChanged:)
+        name:@"AQTPreferencesChanged" object:nil];
+    return self;
+}
+
+- (void)rebuildFonts
+{
+    NSFontManager *fm = [NSFontManager sharedFontManager];
+    [boldFont release];
+    [italicFont release];
+    [boldItalicFont release];
+    boldFont = [[fm convertFont:font toHaveTrait:NSBoldFontMask] retain];
+    italicFont = [[fm convertFont:font toHaveTrait:NSItalicFontMask] retain];
+    boldItalicFont = [[fm convertFont:boldFont toHaveTrait:NSItalicFontMask] retain];
+    if (!boldFont) boldFont = [font retain];
+    if (!italicFont) italicFont = [font retain];
+    if (!boldItalicFont) boldItalicFont = [boldFont retain];
+}
+
+- (void)recalcMetrics
+{
+    NSDictionary *attrs;
+    float w, h;
+    attrs = [NSDictionary dictionaryWithObject:font forKey:NSFontAttributeName];
+    w = [@"M" sizeWithAttributes:attrs].width;
+    if (w < 1.0f) w = 7.0f;
+    cellW = floorf(w + 0.5f + letterSpacing);
+    if (cellW < 4.0f) cellW = 4.0f;
+    h = [font ascender] - [font descender];
+    cellH = ceilf(h) + lineSpacing;
+    if (cellH < 8.0f) cellH = 8.0f;
+    [self updateGridSize];
+}
+
+- (void)updateGridSize
+{
+    int nc = (int)floorf((NSWidth([self bounds]) - 8.0f) / cellW);
+    int nr = (int)floorf((NSHeight([self bounds]) - 8.0f) / cellH);
+    if (nc < 2) nc = 2;
+    if (nr < 2) nr = 2;
+    if (nc == cols && nr == rows) return;
+    cols = nc; rows = nr;
+    if (session) [session resizeCols:cols rows:rows];
+    scrollOffset = 0;
+    if (session) lastAppended = [session screen]->appended;
+    [self setNeedsDisplay:YES];
+}
+
+- (void)setFrameSize:(NSSize)newSize
+{
+    [super setFrameSize:newSize];
+    [self updateGridSize];
+    [self setNeedsDisplay:YES];
+}
+
+- (AQTSession *)session { return session; }
+
+- (void)dealloc
+{
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [self stopTimers];
+    if (session) {
+        [session setDelegate:nil];
+        [session stop];
+        [session release];
+    }
+    [theme release];
+    [font release];
+    [boldFont release];
+    [italicFont release];
+    [boldItalicFont release];
+    [markedText release];
+    [super dealloc];
+}
+
+- (void)startTimers
+{
+    if (!drawTimer) {
+        drawTimer = [[NSTimer timerWithTimeInterval:(1.0 / 30.0)
+            target:self selector:@selector(drawTick:) userInfo:nil repeats:YES] retain];
+        [[NSRunLoop currentRunLoop] addTimer:drawTimer forMode:NSDefaultRunLoopMode];
+        [[NSRunLoop currentRunLoop] addTimer:drawTimer forMode:NSEventTrackingRunLoopMode];
+    }
+    if (!blinkTimer) {
+        blinkTimer = [[NSTimer timerWithTimeInterval:0.5
+            target:self selector:@selector(blinkTick:) userInfo:nil repeats:YES] retain];
+        [[NSRunLoop currentRunLoop] addTimer:blinkTimer forMode:NSDefaultRunLoopMode];
+        [[NSRunLoop currentRunLoop] addTimer:blinkTimer forMode:NSEventTrackingRunLoopMode];
+    }
+}
+
+- (void)stopTimers
+{
+    [drawTimer invalidate];
+    [drawTimer release];
+    drawTimer = nil;
+    [blinkTimer invalidate];
+    [blinkTimer release];
+    blinkTimer = nil;
+}
+
+- (void)viewDidMoveToWindow
+{
+    [super viewDidMoveToWindow];
+    if ([self window]) {
+        [self startTimers];
+        if (!hasTracking) {
+            trackingTag = [self addTrackingRect:[self bounds]
+                                         owner:self userData:NULL assumeInside:NO];
+            hasTracking = YES;
+        }
+    }
+}
+
+- (void)viewWillMoveToWindow:(NSWindow *)newWindow
+{
+    if (!newWindow) {
+        [self stopTimers];
+        if (hasTracking) {
+            [self removeTrackingRect:trackingTag];
+            hasTracking = NO;
+        }
+    }
+    [super viewWillMoveToWindow:newWindow];
+}
+
+- (void)drawTick:(NSTimer *)t
+{
+    (void)t;
+    if (pendingDraw) {
+        pendingDraw = NO;
+        [self setNeedsDisplay:YES];
+    }
+}
+
+- (void)blinkTick:(NSTimer *)t
+{
+    AQTVT *vt;
+    (void)t;
+    if (!focused || !blinkEnabled) return;
+    vt = session ? [session vtPtr] : NULL;
+    if (!vt || !vt->cursorVisible) return;
+    caretOn = !caretOn;
+    [self setNeedsDisplay:YES];
+}
+
+- (void)setTheme:(AQTTheme *)t
+{
+    if (t == theme) return;
+    [theme autorelease];
+    theme = [t retain];
+    [self setNeedsDisplay:YES];
+}
+
+- (void)setFont:(NSFont *)f
+{
+    if (!f) return;
+    [font autorelease];
+    font = [f retain];
+    fontSize = [f pointSize];
+    [self rebuildFonts];
+    [self recalcMetrics];
+    [self setNeedsDisplay:YES];
+}
+
+- (void)applyPreferences
+{
+    NSUserDefaults *defs = [NSUserDefaults standardUserDefaults];
+    NSString *tn = [defs stringForKey:@"AQTThemeName"];
+    NSString *fn = [defs stringForKey:@"AQTFontName"];
+    NSString *fw = [defs stringForKey:@"AQTFontWeight"];
+    float fs = [defs floatForKey:@"AQTFontSize"];
+    float ls = [defs floatForKey:@"AQTLineSpacing"];
+    float lsp = [defs floatForKey:@"AQTLetterSpacing"];
+    BOOL bold = [fw isEqualToString:@"Bold"];
+    AQTTheme *t;
+    if (fs < 6.0f) fs = 11.0f;
+    optionAsMeta = [defs boolForKey:@"AQTOptionAsMeta"];
+    t = [AQTTheme themeNamed:(tn ? tn : @"Light")];
+    if (![[t name] isEqualToString:[theme name]]) [self setTheme:t];
+    if (!fn) fn = @"Monaco";
+    if (bold != fontWeightBold || ls != lineSpacing || lsp != letterSpacing ||
+        ![[font familyName] isEqualToString:fn] ||
+        fabs([font pointSize] - fs) > 0.1f) {
+        fontWeightBold = bold;
+        lineSpacing = ls;
+        letterSpacing = lsp;
+        [self setFont:make_mono_font(fn, fs, bold)];
+    }
+    [self setNeedsDisplay:YES];
+}
+
+- (void)prefsChanged:(NSNotification *)n
+{
+    (void)n;
+    [self applyPreferences];
+}
+
+
+- (void)sessionDidUpdate:(AQTSession *)s
+{
+    AQTVT *vt = [s vtPtr];
+    pendingDraw = YES;
+    if (vt->mouseMode == 4 && [self window])
+        [[self window] setAcceptsMouseMovedEvents:YES];
+}
+
+- (void)session:(AQTSession *)s didSetTitle:(NSString *)t
+{
+    (void)s;
+    if (delegate) [delegate terminalView:self didChangeTitle:t];
+}
+
+- (void)sessionDidExit:(AQTSession *)s
+{
+    (void)s;
+    pendingDraw = YES;
+    if (delegate) [delegate terminalViewDidBecomeActive:self];
+}
+
+- (BOOL)acceptsFirstResponder { return YES; }
+
+- (BOOL)becomeFirstResponder
+{
+    BOOL ok = [super becomeFirstResponder];
+    if (ok) {
+        focused = YES;
+        caretOn = YES;
+        if (session && [session isAlive] && [session vtPtr]->focusEvents &&
+            [[self window] isKeyWindow])
+            [session writeBytes:"\033[I" length:3];
+        if (delegate) [delegate terminalViewDidBecomeActive:self];
+        [self setNeedsDisplay:YES];
+    }
+    return ok;
+}
+
+- (BOOL)resignFirstResponder
+{
+    if (focused && session && [session isAlive] && [session vtPtr]->focusEvents &&
+        [[self window] isKeyWindow])
+        [session writeBytes:"\033[O" length:3];
+    focused = NO;
+    [self setNeedsDisplay:YES];
+    return [super resignFirstResponder];
+}
+
+- (void)focusChanged:(BOOL)flag
+{
+    if (!focused || !session || ![session isAlive]) return;
+    if ([session vtPtr]->focusEvents)
+        [session writeBytes:(flag ? "\033[I" : "\033[O") length:3];
+    if (flag) caretOn = YES;
+    [self setNeedsDisplay:YES];
+}
+
+- (void)sendString:(NSString *)s
+{
+    if (session) [session writeString:s];
+}
+
+- (int)maxScrollOffset
+{
+    int n;
+    if (!session) return 0;
+    n = [session screen]->count - [session screen]->rows;
+    return n < 0 ? 0 : n;
+}
+
+- (void)scrollToLine:(int)o
+{
+    int max = [self maxScrollOffset];
+    if (o < 0) o = 0;
+    if (o > max) o = max;
+    scrollOffset = o;
+    if (session) lastAppended = [session screen]->appended;
+    [self setNeedsDisplay:YES];
+}
+
+- (void)scrollByLines:(int)n
+{
+    [self scrollToLine:scrollOffset + n];
+}
+
+- (void)fontBigger:(id)sender
+{
+    (void)sender;
+    if (fontSize < 28.0f)
+        [self setFont:make_mono_font([font familyName], fontSize + 1.0f,
+                                     fontWeightBold)];
+}
+
+- (void)fontSmaller:(id)sender
+{
+    (void)sender;
+    if (fontSize > 6.0f)
+        [self setFont:make_mono_font([font familyName], fontSize - 1.0f,
+                                     fontWeightBold)];
+}
+
+- (void)fontReset:(id)sender
+{
+    (void)sender;
+    [self setFont:make_mono_font([font familyName], 11.0f, fontWeightBold)];
+}
+
+- (void)clearBuffer:(id)sender
+{
+    (void)sender;
+    [session clearScreenAndScrollback];
+    scrollOffset = 0;
+    [self setNeedsDisplay:YES];
+}
+
+- (BOOL)hasSelection
+{
+    return selAnchorSeq != 0 &&
+           (selAnchorSeq != selHeadSeq || selAnchorCol != selHeadCol);
+}
+
+- (NSString *)selectedText
+{
+    char *c;
+    NSString *s;
+    if (![self hasSelection] || !session) return nil;
+    c = aqt_screen_copy_selection([session screen], selAnchorSeq, selAnchorCol,
+                                  selHeadSeq, selHeadCol);
+    if (!c) return nil;
+    s = [NSString stringWithUTF8String:c];
+    free(c);
+    return s;
+}
+
+- (void)copy:(id)sender
+{
+    NSString *s = [self selectedText];
+    (void)sender;
+    if (!s) { NSBeep(); return; }
+    [[NSPasteboard generalPasteboard] declareTypes:
+        [NSArray arrayWithObject:NSStringPboardType] owner:nil];
+    [[NSPasteboard generalPasteboard] setString:s forType:NSStringPboardType];
+}
+
+- (void)paste:(id)sender
+{
+    NSString *s;
+    NSMutableString *norm;
+    unsigned int i, len;
+    AQTVT *vt;
+    (void)sender;
+    s = [[NSPasteboard generalPasteboard] stringForType:NSStringPboardType];
+    if (!s) return;
+    norm = [NSMutableString stringWithCapacity:[s length]];
+    len = [s length];
+    for (i = 0; i < len; i++) {
+        unichar c = [s characterAtIndex:i];
+        if (c == '\r') continue;
+        if (c == '\n') [norm appendString:@"\r"];
+        else [norm appendFormat:@"%C", c];
+    }
+    vt = [session vtPtr];
+    if (vt->bracketedPaste) [session writeString:@"\033[200~"];
+    [session writeString:norm];
+    if (vt->bracketedPaste) [session writeString:@"\033[201~"];
+    [self scrollToLine:0];
+}
+
+- (void)selectAll:(id)sender
+{
+    AQTScreen *s;
+    AQTLine *first, *last;
+    (void)sender;
+    if (!session) return;
+    s = [session screen];
+    first = aqt_screen_line_at(s, 0);
+    last = aqt_screen_line_at(s, s->count - 1);
+    if (!first || !last) return;
+    selAnchorSeq = first->seq; selAnchorCol = 0;
+    selHeadSeq = last->seq; selHeadCol = s->cols - 1;
+    [self setNeedsDisplay:YES];
+}
+
+- (BOOL)selectionRangeForSeq:(uint64_t)seq start:(int *)sp end:(int *)ep
+{
+    uint64_t lo, hi;
+    int lc, hc, s, e;
+    if (![self hasSelection]) return NO;
+    lo = selAnchorSeq; lc = selAnchorCol;
+    hi = selHeadSeq; hc = selHeadCol;
+    if (lo > hi || (lo == hi && lc > hc)) {
+        uint64_t ts = lo; int tc = lc;
+        lo = hi; lc = hc; hi = ts; hc = tc;
+    }
+    if (seq < lo || seq > hi) return NO;
+    s = (seq == lo) ? lc : 0;
+    e = (seq == hi) ? hc : cols - 1;
+    if (lo == hi) {
+        s = lc < hc ? lc : hc;
+        e = lc < hc ? hc : lc;
+    }
+    if (s < 0) s = 0;
+    if (e > cols - 1) e = cols - 1;
+    *sp = s; *ep = e;
+    return YES;
+}
+
+static BOOL is_graphic_char(uint16_t ch)
+{
+    return (ch >= 0x2500 && ch <= 0x259F) ||
+           (ch >= 0x23BA && ch <= 0x23BD);
+}
+
+static void hseg(NSRect r, float x1, float x2, float y, float t, NSColor *c)
+{
+    NSRect l;
+    l.origin.x = r.origin.x + x1;
+    l.origin.y = r.origin.y + y - t / 2.0f;
+    l.size.width = x2 - x1;
+    l.size.height = t;
+    [c set];
+    NSRectFill(l);
+}
+
+static void vseg(NSRect r, float x, float y1, float y2, float t, NSColor *c)
+{
+    NSRect l;
+    l.origin.x = r.origin.x + x - t / 2.0f;
+    l.origin.y = r.origin.y + y1;
+    l.size.width = t;
+    l.size.height = y2 - y1;
+    [c set];
+    NSRectFill(l);
+}
+
+static void fill_part(NSRect r, float x, float y, float w, float h, NSColor *c)
+{
+    NSRect l;
+    l.origin.x = r.origin.x + x;
+    l.origin.y = r.origin.y + y;
+    l.size.width = w;
+    l.size.height = h;
+    [c set];
+    NSRectFill(l);
+}
+
+static void draw_box_char(uint16_t ch, NSRect r, NSColor *c)
+{
+    float w = r.size.width, h = r.size.height;
+    float cx = w / 2.0f, cy = h / 2.0f;
+    float t = 1.0f;
+    BOOL heavy = NO;
+
+    if (ch >= 0x23BA && ch <= 0x23BD) {
+        float y = (ch == 0x23BA) ? h - 1.0f : (ch == 0x23BB) ? h * 0.66f :
+                  (ch == 0x23BC) ? h * 0.33f : 1.0f;
+        hseg(r, 0, w, y, 1.0f, c);
+        return;
+    }
+    if (ch >= 0x2580) {
+        switch (ch) {
+        case 0x2580: fill_part(r, 0, cy, w, cy, c); return;
+        case 0x2581: fill_part(r, 0, 0, w, h / 8, c); return;
+        case 0x2582: fill_part(r, 0, 0, w, h / 4, c); return;
+        case 0x2583: fill_part(r, 0, 0, w, h * 3 / 8, c); return;
+        case 0x2584: fill_part(r, 0, 0, w, cy, c); return;
+        case 0x2585: fill_part(r, 0, 0, w, h * 5 / 8, c); return;
+        case 0x2586: fill_part(r, 0, 0, w, h * 3 / 4, c); return;
+        case 0x2587: fill_part(r, 0, 0, w, h * 7 / 8, c); return;
+        case 0x2588: fill_part(r, 0, 0, w, h, c); return;
+        case 0x2589: fill_part(r, 0, 0, w * 7 / 8, h, c); return;
+        case 0x258A: fill_part(r, 0, 0, w * 3 / 4, h, c); return;
+        case 0x258B: fill_part(r, 0, 0, w * 5 / 8, h, c); return;
+        case 0x258C: fill_part(r, 0, 0, cx, h, c); return;
+        case 0x258D: fill_part(r, 0, 0, w * 3 / 8, h, c); return;
+        case 0x258E: fill_part(r, 0, 0, w / 4, h, c); return;
+        case 0x258F: fill_part(r, 0, 0, w / 8, h, c); return;
+        case 0x2590: fill_part(r, cx, 0, cx, h, c); return;
+        case 0x2591: [c set]; NSRectFillUsingOperation(r, NSCompositeSourceOver); return;
+        case 0x2592: [[c colorWithAlphaComponent:0.5f] set]; NSRectFill(r); return;
+        case 0x2593: [[c colorWithAlphaComponent:0.75f] set]; NSRectFill(r); return;
+        case 0x2594: fill_part(r, 0, h - h / 8, w, h / 8, c); return;
+        case 0x2595: fill_part(r, w - w / 8, 0, w / 8, h, c); return;
+        case 0x2596: fill_part(r, 0, 0, cx, cy, c); return;
+        case 0x2597: fill_part(r, cx, 0, cx, cy, c); return;
+        case 0x2598: fill_part(r, 0, cy, cx, cy, c); return;
+        case 0x2599: fill_part(r, 0, 0, cx, h, c); fill_part(r, cx, 0, cx, cy, c); return;
+        case 0x259A: fill_part(r, 0, cy, cx, cy, c); fill_part(r, cx, 0, cx, cy, c); return;
+        case 0x259B: fill_part(r, 0, 0, cx, h, c); fill_part(r, cx, cy, cx, cy, c); return;
+        case 0x259C: fill_part(r, cx, 0, cx, h, c); fill_part(r, 0, cy, cx, cy, c); return;
+        case 0x259D: fill_part(r, cx, cy, cx, cy, c); return;
+        case 0x259E: fill_part(r, cx, cy, cx, cy, c); fill_part(r, 0, 0, cx, cy, c); return;
+        case 0x259F: fill_part(r, cx, 0, cx, h, c); fill_part(r, 0, 0, cx, cy, c); return;
+        default: break;
+        }
+    }
+
+    if (ch == 0x2501 || ch == 0x2503 || ch == 0x250F || ch == 0x2513 ||
+        ch == 0x2517 || ch == 0x251B || ch == 0x2523 || ch == 0x252B ||
+        ch == 0x2533 || ch == 0x253B || ch == 0x254B) heavy = YES;
+    if (ch >= 0x2550) t = 2.0f;
+    if (heavy) t = 2.0f;
+
+    switch (ch) {
+    case 0x2500: case 0x2501: case 0x2550:
+        hseg(r, 0, w, cy, t, c); break;
+    case 0x2502: case 0x2503: case 0x2551:
+        vseg(r, cx, 0, h, t, c); break;
+    case 0x250C: case 0x250F: case 0x2554:
+        hseg(r, cx, w, cy, t, c); vseg(r, cx, 0, cy, t, c); break;
+    case 0x2510: case 0x2513: case 0x2557:
+        hseg(r, 0, cx, cy, t, c); vseg(r, cx, 0, cy, t, c); break;
+    case 0x2514: case 0x2517: case 0x255A:
+        hseg(r, cx, w, cy, t, c); vseg(r, cx, cy, h, t, c); break;
+    case 0x2518: case 0x251B: case 0x255D:
+        hseg(r, 0, cx, cy, t, c); vseg(r, cx, cy, h, t, c); break;
+    case 0x251C: case 0x2523: case 0x2560:
+        hseg(r, cx, w, cy, t, c); vseg(r, cx, 0, h, t, c); break;
+    case 0x2524: case 0x252B: case 0x2563:
+        hseg(r, 0, cx, cy, t, c); vseg(r, cx, 0, h, t, c); break;
+    case 0x252C: case 0x2533: case 0x2566:
+        hseg(r, 0, w, cy, t, c); vseg(r, cx, 0, cy, t, c); break;
+    case 0x2534: case 0x253B: case 0x2569:
+        hseg(r, 0, w, cy, t, c); vseg(r, cx, cy, h, t, c); break;
+    case 0x253C: case 0x254B: case 0x256C:
+        hseg(r, 0, w, cy, t, c); vseg(r, cx, 0, h, t, c); break;
+    default:
+        break;
+    }
+}
+
+static NSString *string_for_cell(AQTCell *c)
+{
+    if (c->len == 0) return nil;
+    return [NSString stringWithCharacters:c->ch length:c->len];
+}
+
+- (NSColor *)cellBackground:(AQTCell *)c selected:(BOOL)sel
+{
+    uint32_t v;
+    if (sel) return [theme selectionColor];
+    v = c->bg;
+    if (c->attrs & AQT_ATTR_REVERSE) v = c->fg;
+    if (v == AQT_COLOR_DEFAULT) return nil;
+    return [theme colorForValue:v foreground:NO];
+}
+
+- (NSColor *)cellForeground:(AQTCell *)c selected:(BOOL)sel
+{
+    uint32_t v;
+    NSColor *fg;
+    if (sel) return [theme selectionForeground];
+    v = c->fg;
+    if (c->attrs & AQT_ATTR_REVERSE) v = c->bg;
+    fg = [theme colorForValue:v foreground:YES];
+    if (c->attrs & AQT_ATTR_INVISIBLE) {
+        NSColor *bg = [self cellBackground:c selected:NO];
+        return bg ? bg : [theme background];
+    }
+    if (c->attrs & AQT_ATTR_DIM)
+        return [fg colorWithAlphaComponent:0.55f];
+    return fg;
+}
+
+- (NSDictionary *)attributesForFont:(NSFont *)f color:(NSColor *)fg
+                              attrs:(uint16_t)a
+{
+    NSMutableDictionary *d = [NSMutableDictionary dictionaryWithCapacity:5];
+    [d setObject:f forKey:NSFontAttributeName];
+    [d setObject:fg forKey:NSForegroundColorAttributeName];
+    if (a & AQT_ATTR_UNDERLINE)
+        [d setObject:[NSNumber numberWithInt:NSUnderlineStyleSingle]
+              forKey:NSUnderlineStyleAttributeName];
+    if (a & AQT_ATTR_STRIKE)
+        [d setObject:[NSNumber numberWithInt:NSUnderlineStyleSingle]
+              forKey:NSStrikethroughStyleAttributeName];
+    if (a & AQT_ATTR_ITALIC)
+        [d setObject:[NSNumber numberWithFloat:0.16f]
+              forKey:NSObliquenessAttributeName];
+    return d;
+}
+
+- (void)drawRect:(NSRect)dirty
+{
+    AQTScreen *s;
+    AQTVT *vt;
+    NSRect bounds = [self bounds];
+    float pad = 4.0f, width = NSWidth(bounds), height = NSHeight(bounds);
+    int row, maxOff;
+    if (!session) {
+        [[NSColor blackColor] set];
+        NSRectFill(dirty);
+        return;
+    }
+    s = [session screen];
+    vt = [session vtPtr];
+    maxOff = s->count - s->rows;
+    if (maxOff < 0) maxOff = 0;
+    if (scrollOffset > 0 && s->appended > lastAppended)
+        scrollOffset += (int)(s->appended - lastAppended);
+    lastAppended = s->appended;
+    if (scrollOffset > maxOff) scrollOffset = maxOff;
+    if (scrollOffset < 0) scrollOffset = 0;
+
+    [[theme background] set];
+    NSRectFill(bounds);
+
+    if (cols <= 0 || rows <= 0) return;
+
+    for (row = 0; row < rows; row++) {
+        AQTLine *line = aqt_screen_visible_line(s, scrollOffset, row);
+        float y = height - pad - (float)(row + 1) * cellH;
+        int c, selS = 0, selE = -1;
+        BOOL selLine;
+        if (!line || !line->cells) continue;
+        selLine = [self selectionRangeForSeq:line->seq start:&selS end:&selE];
+
+        /* backgrounds, batched by effective colour */
+        c = 0;
+        while (c < cols) {
+            BOOL sel = selLine && c >= selS && c <= selE;
+            NSColor *bg = [self cellBackground:&line->cells[c] selected:sel];
+            uint32_t key = sel ? 0xFFFFFFFEu : 1u;
+            int start;
+            if (!bg) { c++; continue; }
+            if (!sel) {
+                key = line->cells[c].bg;
+                if (line->cells[c].attrs & AQT_ATTR_REVERSE)
+                    key = line->cells[c].fg;
+            }
+            start = c;
+            c++;
+            while (c < cols) {
+                uint32_t k2;
+                BOOL s2 = selLine && c >= selS && c <= selE;
+                if (s2 != sel) break;
+                k2 = s2 ? 0xFFFFFFFEu : line->cells[c].bg;
+                if (!s2 && (line->cells[c].attrs & AQT_ATTR_REVERSE))
+                    k2 = line->cells[c].fg;
+                if (k2 != key) break;
+                c++;
+            }
+            {
+                NSRect r;
+                r.origin.x = pad + (float)start * cellW;
+                r.origin.y = y;
+                r.size.width = (float)(c - start) * cellW;
+                r.size.height = cellH;
+                [bg set];
+                NSRectFill(r);
+            }
+        }
+
+        /* text and graphics */
+        c = 0;
+        while (c < cols) {
+            AQTCell *cell = &line->cells[c];
+            BOOL sel = selLine && c >= selS && c <= selE;
+            NSColor *fg;
+            if (cell->width == 0) { c++; continue; }
+            if (cell->len == 0) { c += cell->width; continue; }
+            if (cell->len == 1 && cell->ch[0] == ' ') { c++; continue; }
+            fg = [self cellForeground:cell selected:sel];
+            if (is_graphic_char(cell->ch[0])) {
+                NSRect r;
+                r.origin.x = pad + (float)c * cellW;
+                r.origin.y = y;
+                r.size.width = cellW * (cell->width == 2 ? 2 : 1);
+                r.size.height = cellH;
+                draw_box_char(cell->ch[0], r, fg);
+                c += cell->width == 2 ? 2 : 1;
+                continue;
+            }
+            if (cell->width == 1 && cell->ch[0] >= 0x20 && cell->ch[0] < 0x7F) {
+                NSMutableString *str = [NSMutableString string];
+                int start = c;
+                NSFont *f = (cell->attrs & AQT_ATTR_BOLD) ? boldFont : font;
+                while (c < cols) {
+                    AQTCell *c2 = &line->cells[c];
+                    BOOL s2 = selLine && c >= selS && c <= selE;
+                    if (c2->width != 1 || c2->len == 0) break;
+                    if (c2->ch[0] < 0x20 || c2->ch[0] >= 0x7F) break;
+                    if (c2->ch[0] == ' ' || is_graphic_char(c2->ch[0])) break;
+                    if (s2 != sel) break;
+                    if (c2->fg != cell->fg || c2->bg != cell->bg ||
+                        c2->attrs != cell->attrs) break;
+                    if (c2->len == 2) [str appendFormat:@"%C%C", c2->ch[0], c2->ch[1]];
+                    else [str appendFormat:@"%C", c2->ch[0]];
+                    c++;
+                }
+                if ([str length] > 0) {
+                    NSDictionary *a = [self attributesForFont:f color:fg
+                                                        attrs:cell->attrs];
+                    [str drawAtPoint:NSMakePoint(pad + (float)start * cellW, y)
+                      withAttributes:a];
+                } else {
+                    c = start + 1;
+                }
+                continue;
+            }
+            {
+                NSString *str = string_for_cell(cell);
+                NSFont *f = (cell->attrs & AQT_ATTR_BOLD) ? boldFont : font;
+                NSDictionary *a = [self attributesForFont:f color:fg
+                                                    attrs:cell->attrs];
+                [str drawAtPoint:NSMakePoint(pad + (float)c * cellW, y)
+                  withAttributes:a];
+                c += cell->width == 2 ? 2 : 1;
+            }
+        }
+    }
+
+    /* cursor */
+    if (scrollOffset == 0 && vt->cursorVisible &&
+        s->cursorRow >= 0 && s->cursorRow < rows &&
+        s->cursorCol >= 0 && s->cursorCol < cols) {
+        BOOL show = focused && (caretOn || !vt->cursorBlink);
+        if (show && !markedText) {
+            AQTLine *line = aqt_screen_visible_line(s, 0, s->cursorRow);
+            if (line && line->cells) {
+                float x = pad + (float)s->cursorCol * cellW;
+                float y = height - pad - (float)(s->cursorRow + 1) * cellH;
+                int cs = vt->cursorStyle;
+                if (cs == 0) {
+                    [[theme cursorColor] set];
+                    NSRectFill(NSMakeRect(x, y, cellW, cellH));
+                    {
+                        AQTCell *cc = &line->cells[s->cursorCol];
+                        if (cc->len && !(cc->len == 1 &&
+                            (cc->ch[0] == ' ' || cc->ch[0] == 0))) {
+                            NSString *str = string_for_cell(cc);
+                            NSFont *f = (cc->attrs & AQT_ATTR_BOLD)
+                                        ? boldFont : font;
+                            NSDictionary *a = [NSDictionary
+                                dictionaryWithObjectsAndKeys:
+                                f, NSFontAttributeName,
+                                [theme background], NSForegroundColorAttributeName,
+                                nil];
+                            [str drawAtPoint:NSMakePoint(x, y)
+                              withAttributes:a];
+                        }
+                    }
+                } else if (cs == 2) {
+                    [[theme cursorColor] set];
+                    NSRectFill(NSMakeRect(x, y, 2.0f, cellH));
+                } else {
+                    [[theme cursorColor] set];
+                    NSRectFill(NSMakeRect(x, y, cellW, 2.0f));
+                }
+            }
+        }
+    }
+
+    if (markedText && [markedText length] > 0 && scrollOffset == 0) {
+        float x = pad + (float)s->cursorCol * cellW;
+        float y = height - pad - (float)(s->cursorRow + 1) * cellH;
+        NSMutableDictionary *a = [NSMutableDictionary dictionaryWithCapacity:3];
+        [a setObject:font forKey:NSFontAttributeName];
+        [a setObject:[theme foreground] forKey:NSForegroundColorAttributeName];
+        [a setObject:[NSNumber numberWithInt:NSUnderlineStyleSingle]
+              forKey:NSUnderlineStyleAttributeName];
+        [markedText drawAtPoint:NSMakePoint(x, y) withAttributes:a];
+    }
+
+    if (maxOff > 0) {
+        float tx = width - 5.0f;
+        float ty = 4.0f;
+        float th = height - 8.0f;
+        float thumbH, thumbY, frac;
+        [[[theme foreground] colorWithAlphaComponent:0.08f] set];
+        NSRectFill(NSMakeRect(tx, ty, 3.0f, th));
+        frac = (float)scrollOffset / (float)maxOff;
+        thumbH = th * (float)s->rows / (float)s->count;
+        if (thumbH < 24.0f) thumbH = 24.0f;
+        if (thumbH > th) thumbH = th;
+        thumbY = ty + frac * (th - thumbH);
+        [[[theme foreground] colorWithAlphaComponent:0.35f] set];
+        NSRectFill(NSMakeRect(tx, thumbY, 3.0f, thumbH));
+    }
+
+    aqt_screen_mark_clean(s);
+
+}
+
+- (BOOL)cellForPoint:(NSPoint)p row:(int *)row col:(int *)col
+{
+    NSRect b = [self bounds];
+    int r = (int)floorf((NSHeight(b) - 4.0f - p.y) / cellH);
+    int c = (int)floorf((p.x - 4.0f) / cellW);
+    if (r < 0) r = 0;
+    if (r >= rows) r = rows - 1;
+    if (c < 0) c = 0;
+    if (c >= cols) c = cols - 1;
+    *row = r; *col = c;
+    return YES;
+}
+
+- (uint64_t)seqAtRow:(int)row
+{
+    AQTLine *l;
+    if (!session) return 0;
+    l = aqt_screen_visible_line([session screen], scrollOffset, row);
+    return l ? l->seq : 0;
+}
+
+- (uint32_t)linkAtRow:(int)row col:(int)col
+{
+    AQTLine *l;
+    if (!session) return 0;
+    l = aqt_screen_visible_line([session screen], scrollOffset, row);
+    if (!l || !l->cells || col < 0 || col >= cols) return 0;
+    return l->cells[col].link;
+}
+
+- (void)sendMouse:(int)button row:(int)row col:(int)col press:(BOOL)press
+            motion:(BOOL)motion
+{
+    AQTVT *vt = [session vtPtr];
+    int mods = 1; /* encoded below: xterm modifier parameter */
+    unsigned flags = [[NSApp currentEvent] modifierFlags];
+    int cb = button;
+    NSMutableString *s = [NSMutableString string];
+    (void)mods;
+
+    if (flags & NSShiftKeyMask) cb += 4;
+    if (flags & NSAlternateKeyMask) cb += 8;
+    if (flags & NSControlKeyMask) cb += 16;
+    if (motion) cb += 32;
+
+    if (vt->mouseEncoding == 1) { /* SGR */
+        [s appendFormat:@"\033[<%d;%d;%d%c", cb, col + 1, row + 1,
+            press ? 'M' : 'm'];
+    } else if (vt->mouseEncoding == 3) { /* urxvt */
+        [s appendFormat:@"\033[%d;%d;%dM", cb + 32, col + 1, row + 1];
+    } else {
+        unsigned char b[3];
+        if (!press) cb = 3;
+        b[0] = (unsigned char)(32 + cb);
+        b[1] = (unsigned char)(32 + col + 1);
+        b[2] = (unsigned char)(32 + row + 1);
+        [s appendString:@"\033[M"];
+        [s appendFormat:@"%c%c%c", b[0], b[1], b[2]];
+    }
+    [session writeString:s];
+}
+
+- (void)startSelectionAtRow:(int)row col:(int)col
+{
+    uint64_t seq = [self seqAtRow:row];
+    if (!seq) return;
+    selAnchorSeq = selHeadSeq = seq;
+    selAnchorCol = selHeadCol = col;
+    selecting = YES;
+    [self setNeedsDisplay:YES];
+}
+
+- (void)extendSelectionToRow:(int)row col:(int)col
+{
+    uint64_t seq = [self seqAtRow:row];
+    if (!seq) return;
+    selHeadSeq = seq;
+    selHeadCol = col;
+    [self setNeedsDisplay:YES];
+}
+
+- (void)mouseDown:(NSEvent *)e
+{
+    NSPoint p = [self convertPoint:[e locationInWindow] fromView:nil];
+    int row, col, click;
+    AQTVT *vt;
+    [[self window] makeFirstResponder:self];
+    [self scrollToLine:scrollOffset];
+    [self cellForPoint:p row:&row col:&col];
+    click = (int)[e clickCount];
+    vt = [session vtPtr];
+
+    if (([e modifierFlags] & NSCommandKeyMask) &&
+        [self linkAtRow:row col:col] != 0) {
+        uint32_t id = [self linkAtRow:row col:col];
+        if (id >= 1 && id <= (uint32_t)vt->linkCount) {
+            NSString *u = [NSString stringWithUTF8String:vt->links[id - 1]];
+            if (u) [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:u]];
+        }
+        return;
+    }
+
+    if (vt->mouseMode > 0 && !([e modifierFlags] & NSShiftKeyMask) &&
+        scrollOffset == 0 && click <= 1) {
+        [self sendMouse:0 row:row col:col press:YES motion:NO];
+        selecting = NO;
+        return;
+    }
+
+    if (click == 2) {
+        AQTLine *l = aqt_screen_visible_line([session screen], scrollOffset, row);
+        int a = col, b = col;
+        if (l && l->cells) {
+            while (a > 0 && [[NSCharacterSet alphanumericCharacterSet]
+                    characterIsMember:l->cells[a - 1].ch[0]]) a--;
+            while (b < cols - 1 && [[NSCharacterSet alphanumericCharacterSet]
+                    characterIsMember:l->cells[b + 1].ch[0]]) b++;
+        }
+        selAnchorSeq = selHeadSeq = l ? l->seq : 0;
+        selAnchorCol = a; selHeadCol = b;
+        selecting = NO;
+        [self setNeedsDisplay:YES];
+        return;
+    }
+    if (click >= 3) {
+        AQTLine *l = aqt_screen_visible_line([session screen], scrollOffset, row);
+        if (l) {
+            selAnchorSeq = selHeadSeq = l->seq;
+            selAnchorCol = 0;
+            selHeadCol = cols - 1;
+        }
+        selecting = NO;
+        [self setNeedsDisplay:YES];
+        return;
+    }
+
+    if (([e modifierFlags] & NSShiftKeyMask) && selAnchorSeq != 0) {
+        [self extendSelectionToRow:row col:col];
+        selecting = YES;
+    } else {
+        [self startSelectionAtRow:row col:col];
+    }
+}
+
+- (void)mouseDragged:(NSEvent *)e
+{
+    NSPoint p = [self convertPoint:[e locationInWindow] fromView:nil];
+    int row, col;
+    AQTVT *vt = [session vtPtr];
+    NSRect b = [self bounds];
+    [self cellForPoint:p row:&row col:&col];
+    if (selecting) {
+        if (p.y < 4.0f && scrollOffset < [self maxScrollOffset]) {
+            [self scrollByLines:1];
+            row = 0;
+        } else if (p.y > NSHeight(b) - 4.0f && scrollOffset > 0) {
+            [self scrollByLines:-1];
+            row = rows - 1;
+        }
+        [self extendSelectionToRow:row col:col];
+    } else if (vt->mouseMode >= 3 && scrollOffset == 0) {
+        [self sendMouse:0 row:row col:col press:YES motion:YES];
+    }
+}
+
+- (void)mouseUp:(NSEvent *)e
+{
+    AQTVT *vt = [session vtPtr];
+    int row, col;
+    NSPoint p = [self convertPoint:[e locationInWindow] fromView:nil];
+    if (selecting) {
+        selecting = NO;
+        [self setNeedsDisplay:YES];
+        return;
+    }
+    if (vt->mouseMode > 0 && scrollOffset == 0) {
+        [self cellForPoint:p row:&row col:&col];
+        [self sendMouse:0 row:row col:col press:NO motion:NO];
+    }
+}
+
+- (void)rightMouseDown:(NSEvent *)e
+{
+    AQTVT *vt = [session vtPtr];
+    int row, col;
+    NSPoint p = [self convertPoint:[e locationInWindow] fromView:nil];
+    if (vt->mouseMode > 0 && scrollOffset == 0) {
+        [self cellForPoint:p row:&row col:&col];
+        [self sendMouse:2 row:row col:col press:YES motion:NO];
+    } else {
+        [super rightMouseDown:e];
+    }
+}
+
+- (void)mouseMoved:(NSEvent *)e
+{
+    AQTVT *vt = [session vtPtr];
+    int row, col;
+    NSPoint p;
+    if (vt->mouseMode != 4 || scrollOffset != 0) return;
+    p = [self convertPoint:[e locationInWindow] fromView:nil];
+    [self cellForPoint:p row:&row col:&col];
+    [self sendMouse:3 row:row col:col press:YES motion:YES];
+}
+
+- (void)scrollWheel:(NSEvent *)e
+{
+    AQTVT *vt = [session vtPtr];
+    int row, col;
+    NSPoint p = [self convertPoint:[e locationInWindow] fromView:nil];
+    float dy = [e deltaY];
+    if (vt->mouseMode >= 2 && !([e modifierFlags] & NSShiftKeyMask) &&
+        scrollOffset == 0 && fabs(dy) > 0.01f) {
+        [self cellForPoint:p row:&row col:&col];
+        [self sendMouse:(dy > 0 ? 64 : 65) row:row col:col press:YES motion:NO];
+        return;
+    }
+    if (fabs(dy) < 0.01f) {
+        dy = [e deltaX];
+    }
+    [self scrollByLines:(int)(dy * 3.0f)];
+}
+
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender
+{
+    NSArray *files = [[sender draggingPasteboard]
+                      propertyListForType:NSFilenamesPboardType];
+    NSMutableString *text = [NSMutableString string];
+    NSEnumerator *en = [files objectEnumerator];
+    NSString *path;
+    while ((path = [en nextObject])) {
+        NSString *esc = [[path componentsSeparatedByString:@"'"]
+                            componentsJoinedByString:@"'\\''"];
+        if ([text length]) [text appendString:@" "];
+        [text appendFormat:@"'%@'", esc];
+    }
+    if ([text length]) {
+        [session writeString:text];
+        [self scrollToLine:0];
+        return YES;
+    }
+    return NO;
+}
+
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender
+{
+    (void)sender;
+    return NSDragOperationCopy;
+}
+
+- (int)modifierNumber:(unsigned)flags
+{
+    int m = 1;
+    if (flags & NSShiftKeyMask) m += 1;
+    if (flags & NSAlternateKeyMask) m += 2;
+    if (flags & NSControlKeyMask) m += 4;
+    return m;
+}
+
+- (void)sendArrow:(char)final flags:(unsigned)flags
+{
+    AQTVT *vt = [session vtPtr];
+    int m = [self modifierNumber:flags];
+    if (m == 1) {
+        if (vt->appCursor)
+            [session writeString:[NSString stringWithFormat:@"\033O%c", final]];
+        else
+            [session writeString:[NSString stringWithFormat:@"\033[%c", final]];
+    } else {
+        [session writeString:
+            [NSString stringWithFormat:@"\033[1;%d%c", m, final]];
+    }
+}
+
+- (void)sendTilde:(int)code flags:(unsigned)flags
+{
+    int m = [self modifierNumber:flags];
+    if (m == 1)
+        [session writeString:[NSString stringWithFormat:@"\033[%d~", code]];
+    else
+        [session writeString:[NSString stringWithFormat:@"\033[%d;%d~", code, m]];
+}
+
+- (void)sendFunction:(int)n flags:(unsigned)flags
+{
+    static const int tildeCodes[12] = {11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 23, 24};
+    static const char ss3[4] = {'P', 'Q', 'R', 'S'};
+    int m = [self modifierNumber:flags];
+    if (n <= 4) {
+        if (m == 1 && [session vtPtr]->appCursor)
+            [session writeString:[NSString stringWithFormat:@"\033O%c", ss3[n - 1]]];
+        else if (m == 1)
+            [session writeString:[NSString stringWithFormat:@"\033[%d~", tildeCodes[n - 1]]];
+        else
+            [session writeString:[NSString stringWithFormat:@"\033[1;%d%c", m, ss3[n - 1]]];
+    } else if (n <= 12) {
+        if (m == 1)
+            [session writeString:[NSString stringWithFormat:@"\033[%d~", tildeCodes[n - 1]]];
+        else
+            [session writeString:[NSString stringWithFormat:@"\033[%d;%d~", tildeCodes[n - 1], m]];
+    }
+}
+
+- (void)keyDown:(NSEvent *)e
+{
+    unsigned flags = [e modifierFlags];
+    unsigned ctrl = flags & NSControlKeyMask;
+    unsigned alt = flags & NSAlternateKeyMask;
+    unsigned shift = flags & NSShiftKeyMask;
+    int kc = (int)[e keyCode];
+    AQTVT *vt;
+    if (!session) return;
+    vt = [session vtPtr];
+    [self scrollToLine:0];
+
+    switch (kc) {
+    case 51: /* delete / backspace */
+        if (alt) [session writeBytes:"\033\177" length:2];
+        else [session writeBytes:"\177" length:1];
+        return;
+    case 117: /* forward delete */
+        [self sendTilde:3 flags:flags]; return;
+    case 36: case 76:
+        [session writeBytes:"\r" length:1]; return;
+    case 48:
+        if (shift) [session writeBytes:"\033[Z" length:3];
+        else [session writeBytes:"\t" length:1];
+        return;
+    case 53:
+        [session writeBytes:"\033" length:1]; return;
+    case 123: [self sendArrow:'D' flags:flags]; return;
+    case 124: [self sendArrow:'C' flags:flags]; return;
+    case 125: [self sendArrow:'B' flags:flags]; return;
+    case 126: [self sendArrow:'A' flags:flags]; return;
+    case 115: /* home */
+        if ([self modifierNumber:flags] == 1)
+            [session writeString:(vt->appCursor ? @"\033OH" : @"\033[H")];
+        else
+            [session writeString:[NSString stringWithFormat:@"\033[1;%dH",
+                                   [self modifierNumber:flags]]];
+        return;
+    case 119: /* end */
+        if ([self modifierNumber:flags] == 1)
+            [session writeString:(vt->appCursor ? @"\033OF" : @"\033[F")];
+        else
+            [session writeString:[NSString stringWithFormat:@"\033[1;%dF",
+                                   [self modifierNumber:flags]]];
+        return;
+    case 116: /* page up */
+        if (shift) { [self scrollByLines:rows]; return; }
+        [self sendTilde:5 flags:flags]; return;
+    case 121: /* page down */
+        if (shift) { [self scrollByLines:-rows]; return; }
+        [self sendTilde:6 flags:flags]; return;
+    case 122: [self sendFunction:1 flags:flags]; return;
+    case 120: [self sendFunction:2 flags:flags]; return;
+    case 99:  [self sendFunction:3 flags:flags]; return;
+    case 118: [self sendFunction:4 flags:flags]; return;
+    case 96:  [self sendFunction:5 flags:flags]; return;
+    case 97:  [self sendFunction:6 flags:flags]; return;
+    case 98:  [self sendFunction:7 flags:flags]; return;
+    case 100: [self sendFunction:8 flags:flags]; return;
+    case 101: [self sendFunction:9 flags:flags]; return;
+    case 109: [self sendFunction:10 flags:flags]; return;
+    case 103: [self sendFunction:11 flags:flags]; return;
+    case 111: [self sendFunction:12 flags:flags]; return;
+    default: break;
+    }
+
+    if (ctrl) {
+        NSString *base = [e charactersIgnoringModifiers];
+        if ([base length]) {
+            unichar c = [base characterAtIndex:0];
+            unsigned char out = 0;
+            if (c == ' ' || c == '@') out = 0;
+            else if (c >= 'a' && c <= 'z') out = (unsigned char)(c - 'a' + 1);
+            else if (c >= 'A' && c <= 'Z') out = (unsigned char)(c - 'A' + 1);
+            else if (c == '[') out = 27;
+            else if (c == '\\') out = 28;
+            else if (c == ']') out = 29;
+            else if (c == '^') out = 30;
+            else if (c == '_') out = 31;
+            else if (c == '?') out = 127;
+            if (out) {
+                [session writeBytes:(const char *)&out length:1];
+                return;
+            }
+        }
+    }
+
+    if (alt && optionAsMeta) {
+        NSString *base = [e charactersIgnoringModifiers];
+        if ([base length]) {
+            [session writeString:[@"\033" stringByAppendingString:base]];
+            return;
+        }
+    }
+
+    [self interpretKeyEvents:[NSArray arrayWithObject:e]];
+}
+
+- (void)insertText:(id)string
+{
+    NSString *s;
+    if ([string isKindOfClass:[NSAttributedString class]])
+        s = [(NSAttributedString *)string string];
+    else
+        s = (NSString *)string;
+    if (![s length]) return;
+    if (markedText) {
+        [markedText release];
+        markedText = nil;
+    }
+    [session writeString:s];
+    [self scrollToLine:0];
+    [self setNeedsDisplay:YES];
+}
+
+- (void)doCommandBySelector:(SEL)sel
+{
+    if (sel == @selector(insertNewline:)) { [session writeBytes:"\r" length:1]; return; }
+    if (sel == @selector(insertTab:)) { [session writeBytes:"\t" length:1]; return; }
+    if (sel == @selector(insertBacktab:)) { [session writeBytes:"\033[Z" length:3]; return; }
+    if (sel == @selector(deleteBackward:)) { [session writeBytes:"\177" length:1]; return; }
+    if (sel == @selector(deleteForward:)) { [self sendTilde:3 flags:0]; return; }
+    if (sel == @selector(moveLeft:)) { [self sendArrow:'D' flags:0]; return; }
+    if (sel == @selector(moveRight:)) { [self sendArrow:'C' flags:0]; return; }
+    if (sel == @selector(moveUp:)) { [self sendArrow:'A' flags:0]; return; }
+    if (sel == @selector(moveDown:)) { [self sendArrow:'B' flags:0]; return; }
+    if (sel == @selector(moveToBeginningOfLine:)) {
+        [session writeString:@"\033[H"]; return;
+    }
+    if (sel == @selector(moveToEndOfLine:)) {
+        [session writeString:@"\033[F"]; return;
+    }
+    if (sel == @selector(scrollPageUp:)) { [self scrollByLines:rows]; return; }
+    if (sel == @selector(scrollPageDown:)) { [self scrollByLines:-rows]; return; }
+    if (sel == @selector(cancelOperation:)) { [session writeBytes:"\033" length:1]; return; }
+}
+
+- (void)setMarkedText:(id)string selectedRange:(NSRange)r
+{
+    NSString *s;
+    (void)r;
+    if ([string isKindOfClass:[NSAttributedString class]])
+        s = [(NSAttributedString *)string string];
+    else
+        s = (NSString *)string;
+    [markedText release];
+    markedText = [s copy];
+    [self setNeedsDisplay:YES];
+}
+
+- (void)unmarkText
+{
+    [markedText release];
+    markedText = nil;
+    [self setNeedsDisplay:YES];
+}
+
+- (BOOL)hasMarkedText { return markedText != nil; }
+
+- (NSRange)markedRange
+{
+    if (!markedText) return NSMakeRange(NSNotFound, 0);
+    return NSMakeRange(0, [markedText length]);
+}
+
+- (NSRange)selectedRange { return NSMakeRange(0, 0); }
+
+- (NSRect)firstRectForCharacterRange:(NSRange)r
+{
+    AQTScreen *s = [session screen];
+    NSRect rect, win;
+    (void)r;
+    rect.origin.x = 4.0f + (float)s->cursorCol * cellW;
+    rect.origin.y = NSHeight([self bounds]) - 4.0f -
+                    (float)(s->cursorRow + 1) * cellH;
+    rect.size.width = cellW;
+    rect.size.height = cellH;
+    win = [self convertRect:rect toView:nil];
+    win.origin = [[self window] convertBaseToScreen:win.origin];
+    return win;
+}
+
+- (unsigned int)characterIndexForPoint:(NSPoint)p
+{
+    (void)p;
+    return 0;
+}
+
+- (NSArray *)validAttributesForMarkedText { return [NSArray array]; }
+
+- (NSAttributedString *)attributedSubstringFromRange:(NSRange)r
+{
+    (void)r;
+    return nil;
+}
+
+- (NSMenu *)menuForEvent:(NSEvent *)e
+{
+    NSMenu *m = [[[NSMenu alloc] initWithTitle:@"Terminal"] autorelease];
+    [m addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@""];
+    [m addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@""];
+    [m addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@""];
+    [m addItem:[NSMenuItem separatorItem]];
+    [m addItemWithTitle:@"Clear Scrollback" action:@selector(clearBuffer:) keyEquivalent:@""];
+    (void)e;
+    return m;
+}
+
+@end

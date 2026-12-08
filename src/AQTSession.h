@@ -1,0 +1,41 @@
+#import <Cocoa/Cocoa.h>
+#include "AQTCore.h"
+
+@class AQTSession;
+
+@protocol AQTSessionDelegate
+- (void)sessionDidUpdate:(AQTSession *)session;
+- (void)session:(AQTSession *)session didSetTitle:(NSString *)title;
+- (void)sessionDidExit:(AQTSession *)session;
+@end
+
+@interface AQTSession : NSObject {
+    AQTVT vt;
+    int masterFD, wakeRead, wakeWrite;
+    pid_t childPID;
+    volatile int stopping;
+    BOOL alive;
+    NSLock *writeLock;
+    NSMutableData *pending;
+    id<AQTSessionDelegate> delegate;
+    NSString *title;
+    NSString *shellPath;
+    int cols, rows;
+}
+- (id)initWithShell:(NSString *)shell cols:(int)c rows:(int)r
+           scrollback:(int)sb;
+- (AQTVT *)vtPtr;
+- (AQTScreen *)screen;
+- (void)resizeCols:(int)c rows:(int)r;
+- (void)writeString:(NSString *)s;
+- (void)writeBytes:(const char *)bytes length:(int)len;
+- (void)clearScreenAndScrollback;
+- (NSString *)title;
+- (NSString *)shellPath;
+- (int)cols;
+- (int)rows;
+- (pid_t)childPID;
+- (BOOL)isAlive;
+- (void)stop;
+- (void)setDelegate:(id<AQTSessionDelegate>)d;
+@end

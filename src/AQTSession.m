@@ -1,0 +1,393 @@
+#import "AQTSession.h"
+#import <util.h>
+#import <sys/ioctl.h>
+#import <sys/select.h>
+#import <sys/wait.h>
+#import <unistd.h>
+#import <fcntl.h>
+#import <signal.h>
+#import <errno.h>
+#import <termios.h>
+#import <stdlib.h>
+#import <string.h>
+
+@interface AQTSession (Private)
+- (void)noteTitle:(NSString *)t;
+- (void)handleData:(NSData *)d;
+- (void)handleExit:(id)unused;
+- (void)readThread:(id)unused;
+@end
+
+static const char *b64_decode(const char *in, int *outLen);
+
+static void cb_write(void *ctx, const char *data, int len)
+{
+    [(AQTSession *)ctx writeBytes:data length:len];
+}
+
+static void cb_title(void *ctx, const char *title)
+{
+    [(AQTSession *)ctx noteTitle:
+        [NSString stringWithUTF8String:(title ? title : "")]];
+}
+
+static void cb_bell(void *ctx)
+{
+    (void)ctx;
+    NSBeep();
+}
+
+static void cb_clipboard(void *ctx, const char *b64, int selection)
+{
+    const char *raw;
+    int len = 0;
+    NSString *str;
+    NSPasteboard *pb;
+    (void)ctx; (void)selection;
+    if (![[NSUserDefaults standardUserDefaults] boolForKey:@"AQTAllowOSC52"])
+        return;
+    raw = b64_decode(b64, &len);
+    if (!raw) return;
+    str = [[[NSString alloc] initWithBytes:raw length:(unsigned)len
+                                   encoding:NSUTF8StringEncoding] autorelease];
+    free((void *)raw);
+    if (!str) return;
+    pb = [NSPasteboard generalPasteboard];
+    [pb declareTypes:[NSArray arrayWithObject:NSStringPboardType] owner:nil];
+    [pb setString:str forType:NSStringPboardType];
+}
+
+static int b64_value(unsigned char c)
+{
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '0' && c <= '9') return c - '0' + 52;
+    if (c == '+') return 62;
+    if (c == '/') return 63;
+    return -1;
+}
+
+static const char *b64_decode(const char *in, int *outLen)
+{
+    int len = (int)strlen(in);
+    char *out = (char *)malloc((size_t)len + 4);
+    int i, v = 0, bits = 0, n = 0;
+    *outLen = 0;
+    if (!out) return NULL;
+    for (i = 0; i < len; i++) {
+        int c = b64_value((unsigned char)in[i]);
+        if (c < 0) continue;
+        v = (v << 6) | c;
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            out[n++] = (char)((v >> bits) & 0xFF);
+        }
+    }
+    out[n] = 0;
+    *outLen = n;
+    return out;
+}
+
+@implementation AQTSession
+
+- (id)initWithShell:(NSString *)shell cols:(int)c rows:(int)r
+           scrollback:(int)sb
+{
+    self = [super init];
+    if (!self) return nil;
+    if (!shell || ![shell length]) shell = @"/bin/bash";
+    shellPath = [shell copy];
+    cols = c; rows = r;
+    aqt_vt_init(&vt, c, r, sb);
+    vt.ctx = self;
+    vt.writeProc = cb_write;
+    vt.titleProc = cb_title;
+    vt.clipboardProc = cb_clipboard;
+    vt.bellProc = cb_bell;
+    title = [[[shellPath lastPathComponent] stringByDeletingPathExtension] copy];
+    writeLock = [[NSLock alloc] init];
+    pending = [[NSMutableData alloc] init];
+    masterFD = wakeRead = wakeWrite = -1;
+    stopping = 0;
+    alive = NO;
+
+    {
+        struct winsize ws;
+        char *shellC = strdup([shellPath fileSystemRepresentation]);
+        ws.ws_row = (unsigned short)r;
+        ws.ws_col = (unsigned short)c;
+        ws.ws_xpixel = 0;
+        ws.ws_ypixel = 0;
+        childPID = forkpty(&masterFD, NULL, NULL, &ws);
+        if (childPID == 0) {
+            char login[512];
+            const char *base;
+            const char *home = getenv("HOME");
+            int fd;
+            base = strrchr(shellC, '/');
+            base = base ? base + 1 : shellC;
+            snprintf(login, sizeof(login), "-%s", base);
+            for (fd = 3; fd < 256; fd++) close(fd);
+            signal(SIGINT, SIG_DFL);
+            signal(SIGQUIT, SIG_DFL);
+            signal(SIGTERM, SIG_DFL);
+            signal(SIGPIPE, SIG_DFL);
+            signal(SIGCHLD, SIG_DFL);
+            signal(SIGTSTP, SIG_DFL);
+            setenv("TERM", "xterm-256color", 1);
+            setenv("COLORTERM", "truecolor", 1);
+            setenv("TERM_PROGRAM", "AquaTerm", 1);
+            setenv("TERM_PROGRAM_VERSION", "1.0", 1);
+            if (!getenv("LANG") && !getenv("LC_ALL") && !getenv("LC_CTYPE"))
+                setenv("LANG", "en_US.UTF-8", 1);
+            if (home) chdir(home);
+            {
+                char *argv[2];
+                argv[0] = login;
+                argv[1] = NULL;
+                execv(shellC, argv);
+            }
+            _exit(127);
+        }
+        free(shellC);
+        if (childPID < 0) {
+            aqt_vt_free(&vt);
+            [writeLock release];
+            [pending release];
+            [title release];
+            [shellPath release];
+            [self release];
+            return nil;
+        }
+    }
+
+    fcntl(masterFD, F_SETFL, fcntl(masterFD, F_GETFL) | O_NONBLOCK);
+    {
+        int p[2];
+        if (pipe(p) != 0) {
+            close(masterFD);
+            kill(childPID, SIGHUP);
+            aqt_vt_free(&vt);
+            [writeLock release];
+            [pending release];
+            [title release];
+            [shellPath release];
+            [self release];
+            return nil;
+        }
+        wakeRead = p[0];
+        wakeWrite = p[1];
+        fcntl(wakeRead, F_SETFL, fcntl(wakeRead, F_GETFL) | O_NONBLOCK);
+        fcntl(wakeWrite, F_SETFL, fcntl(wakeWrite, F_GETFL) | O_NONBLOCK);
+    }
+
+    alive = YES;
+    [self retain];
+    [NSThread detachNewThreadSelector:@selector(readThread:)
+                             toTarget:self
+                           withObject:nil];
+    return self;
+}
+
+- (void)readThread:(id)unused
+{
+    NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+    unsigned char *buf = (unsigned char *)malloc(32768);
+    NSMutableData *local = [[NSMutableData alloc] init];
+    int maxfd = (masterFD > wakeRead ? masterFD : wakeRead) + 1;
+    (void)unused;
+
+    while (!stopping) {
+        fd_set rfds, wfds;
+        int has, r;
+        struct timeval tv;
+        FD_ZERO(&rfds);
+        FD_ZERO(&wfds);
+        FD_SET(masterFD, &rfds);
+        FD_SET(wakeRead, &rfds);
+        has = [local length] > 0;
+        if (has) FD_SET(masterFD, &wfds);
+        tv.tv_sec = 0;
+        tv.tv_usec = 500000;
+        r = select(maxfd, &rfds, has ? &wfds : NULL, NULL, &tv);
+        if (r < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (r == 0) continue;
+
+        if (FD_ISSET(wakeRead, &rfds)) {
+            char tmp[512];
+            while (read(wakeRead, tmp, sizeof(tmp)) > 0) {}
+            [writeLock lock];
+            if ([pending length] > 0) {
+                [local appendData:pending];
+                [pending setLength:0];
+            }
+            [writeLock unlock];
+            continue;
+        }
+
+        if (FD_ISSET(masterFD, &rfds)) {
+            ssize_t n = read(masterFD, buf, 32768);
+            if (n > 0) {
+                NSData *d = [[NSData alloc] initWithBytes:buf length:(unsigned)n];
+                [self performSelectorOnMainThread:@selector(handleData:)
+                                       withObject:d
+                                    waitUntilDone:NO];
+                [d release];
+            } else if (n == 0) {
+                break;
+            } else if (errno != EAGAIN && errno != EINTR) {
+                break;
+            }
+        }
+
+        if (has && FD_ISSET(masterFD, &wfds)) {
+            unsigned total = (unsigned)[local length];
+            unsigned left = total;
+            const char *p = (const char *)[local bytes];
+            while (left > 0) {
+                ssize_t n = write(masterFD, p, left);
+                if (n > 0) { p += n; left -= (unsigned)n; }
+                else if (errno == EINTR) continue;
+                else break;
+            }
+            if (left < total)
+                [local replaceBytesInRange:NSMakeRange(0, total - left)
+                                 withBytes:NULL
+                                    length:0];
+        }
+    }
+
+    {
+        int status = 0;
+        int tries = 0;
+        while (waitpid(childPID, &status, WNOHANG) == 0) {
+            if (tries++ > 20) {
+                kill(childPID, SIGKILL);
+                waitpid(childPID, &status, 0);
+                break;
+            }
+            usleep(50000);
+        }
+    }
+    {
+        int m = masterFD, wr = wakeRead, ww = wakeWrite;
+        masterFD = wakeRead = wakeWrite = -1;
+        if (m >= 0) close(m);
+        if (wr >= 0) close(wr);
+        if (ww >= 0) close(ww);
+    }
+    alive = NO;
+    stopping = 1;
+    [self performSelectorOnMainThread:@selector(handleExit:)
+                           withObject:nil
+                        waitUntilDone:NO];
+    free(buf);
+    [local release];
+    [pool release];
+    [self release];
+}
+
+- (void)handleData:(NSData *)d
+{
+    aqt_vt_feed(&vt, (const unsigned char *)[d bytes], (int)[d length]);
+    if (delegate) [delegate sessionDidUpdate:self];
+}
+
+- (void)noteTitle:(NSString *)t
+{
+    if (!t) return;
+    if (title && [title isEqualToString:t]) return;
+    [title release];
+    title = [t copy];
+    if (delegate) [delegate session:self didSetTitle:title];
+}
+
+- (void)handleExit:(id)unused
+{
+    (void)unused;
+    if (delegate) [delegate sessionDidExit:self];
+}
+
+- (void)stop
+{
+    if (stopping) return;
+    stopping = 1;
+    if (alive && childPID > 0) kill(childPID, SIGHUP);
+    if (wakeWrite >= 0) {
+        char c = 'x';
+        write(wakeWrite, &c, 1);
+    }
+}
+
+- (void)resizeCols:(int)c rows:(int)r
+{
+    if (c < 1) c = 1;
+    if (r < 1) r = 1;
+    if (c == cols && r == rows) return;
+    cols = c; rows = r;
+    aqt_vt_resize(&vt, c, r);
+    if (masterFD >= 0) {
+        struct winsize ws;
+        ws.ws_row = (unsigned short)r;
+        ws.ws_col = (unsigned short)c;
+        ws.ws_xpixel = 0;
+        ws.ws_ypixel = 0;
+        ioctl(masterFD, TIOCSWINSZ, &ws);
+        if (alive && childPID > 0) kill(childPID, SIGWINCH);
+    }
+    if (delegate) [delegate sessionDidUpdate:self];
+}
+
+- (void)writeBytes:(const char *)bytes length:(int)len
+{
+    if (!alive || len <= 0 || !bytes) return;
+    [writeLock lock];
+    [pending appendBytes:bytes length:(unsigned)len];
+    [writeLock unlock];
+    if (wakeWrite >= 0) {
+        char c = 'x';
+        write(wakeWrite, &c, 1);
+    }
+}
+
+- (void)writeString:(NSString *)s
+{
+    if (!s) return;
+    [self writeBytes:[s UTF8String] length:(int)[s lengthOfBytesUsingEncoding:NSUTF8StringEncoding]];
+}
+
+- (void)clearScreenAndScrollback
+{
+    aqt_screen_erase_display(vt.scr, 2);
+    if (vt.scr == &vt.main)
+        aqt_screen_erase_display(vt.scr, 3);
+    aqt_screen_move_to(vt.scr, 0, 0);
+    if (delegate) [delegate sessionDidUpdate:self];
+}
+
+- (AQTVT *)vtPtr { return &vt; }
+- (AQTScreen *)screen { return vt.scr; }
+- (NSString *)title { return title; }
+- (NSString *)shellPath { return shellPath; }
+- (int)cols { return cols; }
+- (int)rows { return rows; }
+- (pid_t)childPID { return childPID; }
+- (BOOL)isAlive { return alive; }
+- (void)setDelegate:(id<AQTSessionDelegate>)d { delegate = d; }
+
+- (void)dealloc
+{
+    [self stop];
+    aqt_vt_free(&vt);
+    [writeLock release];
+    [pending release];
+    [title release];
+    [shellPath release];
+    [super dealloc];
+}
+
+@end
