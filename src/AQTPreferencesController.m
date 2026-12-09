@@ -245,14 +245,16 @@
 
     windowCloseCheck = [[NSButton alloc] initWithFrame:NSMakeRect(116, 159, 320, 22)];
     [windowCloseCheck setButtonType:NSSwitchButton];
-    [windowCloseCheck setTitle:@"Confirm closing a window"];
+    [windowCloseCheck setTitle:@"Confirm closing a busy window"];
+    [windowCloseCheck setToolTip:@"Ask before terminating processes running in this window."];
     [windowCloseCheck setFont:[NSFont systemFontOfSize:12.0f]];
     [cv addSubview:windowCloseCheck];
     [windowCloseCheck release];
 
     tabCloseCheck = [[NSButton alloc] initWithFrame:NSMakeRect(116, 131, 320, 22)];
     [tabCloseCheck setButtonType:NSSwitchButton];
-    [tabCloseCheck setTitle:@"Confirm closing a tab"];
+    [tabCloseCheck setTitle:@"Confirm closing a busy tab"];
+    [tabCloseCheck setToolTip:@"Ask before terminating processes running in this tab."];
     [tabCloseCheck setFont:[NSFont systemFontOfSize:12.0f]];
     [cv addSubview:tabCloseCheck];
     [tabCloseCheck release];

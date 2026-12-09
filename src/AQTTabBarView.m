@@ -246,7 +246,7 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
         NSBezierPath *p = top_rounded_path(plusRect, 6.5f);
         [NSGraphicsContext saveGraphicsState];
         [p addClip];
-        fill_vgradient_color(plusRect, 0.86f, 0.86f, 0.87f, 0.56f, 0.56f, 0.56f);
+        fill_vgradient_color(plusRect, 0.84f, 0.84f, 0.85f, 0.56f, 0.56f, 0.56f);
         [NSGraphicsContext restoreGraphicsState];
         [[NSColor colorWithCalibratedWhite:0.56f alpha:1.0f] set];
         [p setLineWidth:1.0f];

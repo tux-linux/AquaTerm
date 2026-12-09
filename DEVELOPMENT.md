@@ -67,8 +67,10 @@ writes to the PTY master.
 
 `AQTTerminalView` is a custom `NSView`, not an `NSTextView`. At 30 Hz the draw
 timer checks a `pendingDraw` flag and calls `setNeedsDisplay:`. For 0.4 s after
-a key event, output is drawn immediately instead of waiting for the timer, so
-local echo stays responsive.
+a key event, echoed output is drawn synchronously with `displayIfNeeded`
+instead of waiting for the timer, and the key path skips a redundant full
+redraw when the view is already at the bottom. This keeps the key-event queue
+from falling behind during fast typing on G4 hardware.
 
 `drawRect:` walks each visible row and:
 
@@ -86,6 +88,10 @@ Typing has a fast path: plain printable ASCII is written straight to the PTY
 without invoking AppKit's text-input machinery. Composed input, dead keys, and
 non-ASCII still go through `NSTextInput`, so IME works normally. This removes
 most of the per-keystroke latency on G3/G4 hardware.
+
+Pasting normalizes CR, LF, and CRLF to CR before writing to the PTY. Tiger's
+pasteboard commonly supplies CR line endings; dropping them flattens a
+multi-line paste into a single line.
 
 The view owns keyboard handling (arrows, function keys, Ctrl combinations,
 Option-as-Meta), mouse reporting (X10/SGR/urxvt encodings), drag selection,
@@ -129,13 +135,15 @@ having activity, and the tab bar draws a gray dot left of its title until the
 tab is selected.
 
 `windowShouldClose:` shows a window-attached sheet when the
-`AQTConfirmWindowClose` default is on, regardless of whether a subprocess is
-running; the `Terminate` button is first (right/default), `Cancel` second.
+`AQTConfirmWindowClose` default is on and at least one pane has a foreground
+process (`hasBusyProcess`); a plain shell prompt closes without a prompt. The
+`Terminate` button is first (right/default), `Cancel` second.
 `closeTabWithConfirmation:` is shared by Cmd+W and the tab strip's X; it
-shows a sheet when `AQTConfirmTabClose` is on. Both sheets defer the actual
-close to the next run loop so the sheet is fully dismissed before `-[NSWindow
-close]` or `closeTabIndex:` runs. Automatic closes caused by a shell exiting
-set `autoClosing` and bypass both sheets. Cmd+W in the Preferences window is
+shows a sheet when `AQTConfirmTabClose` is on and that tab has a foreground
+process (`tabHasBusyProcess:`). Both sheets defer the actual close to the next
+run loop so the sheet is fully dismissed before `-[NSWindow close]` or
+`closeTabIndex:` runs. Automatic closes caused by a shell exiting set
+`autoClosing` and bypass both sheets. Cmd+W in the Preferences window is
 routed to `closePanel:` instead of the terminal.
 
 `applicationShouldTerminate:` shows the same kind of sheet on the key window
@@ -285,11 +293,12 @@ normal double-clickable `.app`.
     runs and confirm the attached sheet shows Cancel (left) and Terminate
     (right, default). Cancel keeps the window/app running; Terminate closes
     the window or quits the app.
-  - Cmd+W on the last tab shows the window-close sheet (or closes immediately
-    when `AQTConfirmWindowClose` is off). Cmd+W on a tab with other tabs shows
-    the tab-close sheet (or closes immediately when `AQTConfirmTabClose` is
-    off). Clicking the red close button and choosing Terminate must close the
-    window.
+  - With a plain shell prompt, Cmd+W closes the last tab/window immediately;
+    it shows the window-close sheet only when a foreground process is running
+    and `AQTConfirmWindowClose` is on. Cmd+W on a tab with other tabs likewise
+    closes immediately at a prompt, and shows the tab-close sheet only when
+    that tab has a foreground process and `AQTConfirmTabClose` is on. Clicking
+    the red close button and choosing Terminate must close the window.
   - Cmd+Option+Left/Right moves focus across split panes. Shift+Left/Right
     selects the previous/next tab.
   - Run `vim file.txt`: the selected tab and window title show `vim

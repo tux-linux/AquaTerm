@@ -29,6 +29,7 @@
              contextInfo:(void *)ctx;
 - (void)finishWindowClose;
 - (void)closeTabWithConfirmation:(int)idx;
+- (BOOL)tabHasBusyProcess:(AQTTab *)tab;
 - (void)tabCloseSheetDidEnd:(NSAlert *)a returnCode:(int)code
                 contextInfo:(void *)ctx;
 - (void)closePendingTab;
@@ -808,20 +809,28 @@
     [self layoutContent];
 }
 
+- (BOOL)tabHasBusyProcess:(AQTTab *)tab
+{
+    NSMutableArray *panes;
+    NSEnumerator *pe;
+    AQTTerminalView *v;
+    if (!tab) return NO;
+    panes = [NSMutableArray array];
+    [self collectPanes:panes inView:[tab rootView]];
+    pe = [panes objectEnumerator];
+    while ((v = [pe nextObject])) {
+        AQTSession *s = [v session];
+        if (s && [s isBusy]) return YES;
+    }
+    return NO;
+}
+
 - (BOOL)hasBusyProcess
 {
     NSEnumerator *te = [tabs objectEnumerator];
     AQTTab *tab;
     while ((tab = [te nextObject])) {
-        NSMutableArray *panes = [NSMutableArray array];
-        NSEnumerator *pe;
-        AQTTerminalView *v;
-        [self collectPanes:panes inView:[tab rootView]];
-        pe = [panes objectEnumerator];
-        while ((v = [pe nextObject])) {
-            AQTSession *s = [v session];
-            if (s && [s isBusy]) return YES;
-        }
+        if ([self tabHasBusyProcess:tab]) return YES;
     }
     return NO;
 }
@@ -860,6 +869,7 @@
     if (closeSheetVisible) return NO;
     if (![[NSUserDefaults standardUserDefaults] boolForKey:@"AQTConfirmWindowClose"])
         return YES;
+    if (![self hasBusyProcess]) return YES;
     {
         NSAlert *a = [[[NSAlert alloc] init] autorelease];
         [a setMessageText:@"Close window?"];
@@ -901,7 +911,8 @@
         return;
     }
     if (autoClosing ||
-        ![[NSUserDefaults standardUserDefaults] boolForKey:@"AQTConfirmTabClose"]) {
+        ![[NSUserDefaults standardUserDefaults] boolForKey:@"AQTConfirmTabClose"] ||
+        ![self tabHasBusyProcess:[tabs objectAtIndex:idx]]) {
         [self closeTabIndex:idx];
         return;
     }
