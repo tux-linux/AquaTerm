@@ -1,4 +1,5 @@
 #import "AQTWindowController.h"
+#import "AQTAppDelegate.h"
 #import "AQTSplitView.h"
 #import "AQTSession.h"
 #import "AQTTheme.h"
@@ -22,32 +23,9 @@
                replacing:(NSView *)oldView with:(NSView *)newView;
 - (void)equalizeSplitView:(NSSplitView *)sp;
 - (void)busyTick:(NSTimer *)t;
-- (void)updateBusyDot;
-@end
-
-@interface AQTBusyDotView : NSView
-@end
-
-@implementation AQTBusyDotView
-
-- (NSView *)hitTest:(NSPoint)p
-{
-    (void)p;
-    return nil;
-}
-
-- (void)drawRect:(NSRect)dirty
-{
-    NSRect b = NSInsetRect([self bounds], 1.0f, 1.0f);
-    NSBezierPath *p = [NSBezierPath bezierPathWithOvalInRect:b];
-    [[NSColor colorWithCalibratedRed:0.92f green:0.08f blue:0.08f alpha:1.0f] set];
-    [p fill];
-    [[NSColor colorWithCalibratedWhite:1.0f alpha:0.9f] set];
-    [p setLineWidth:1.0f];
-    [p stroke];
-    (void)dirty;
-}
-
+- (void)updateBusyState;
+- (void)closeSheetDidEnd:(NSAlert *)a returnCode:(int)code
+             contextInfo:(void *)ctx;
 @end
 
 @implementation AQTTab
@@ -133,19 +111,6 @@
                    [contentView bounds].size.height - AQT_TAB_BAR_HEIGHT)];
     [container setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
     [contentView addSubview:container];
-    {
-        NSButton *close = [w standardWindowButton:NSWindowCloseButton];
-        if (close) {
-            NSView *bar = [close superview];
-            NSRect br = [close frame];
-            busyDot = [[AQTBusyDotView alloc] initWithFrame:
-                NSMakeRect(NSMaxX(br) - 5.0f, NSMinY(br) - 2.0f, 7.0f, 7.0f)];
-            [busyDot setHidden:YES];
-            [bar addSubview:busyDot];
-        } else {
-            busyDot = nil;
-        }
-    }
     busyState = NO;
     busyTimer = [[NSTimer timerWithTimeInterval:0.6
         target:self selector:@selector(busyTick:) userInfo:nil repeats:YES] retain];
@@ -164,7 +129,6 @@
 {
     [busyTimer invalidate];
     [busyTimer release];
-    [busyDot release];
     [tabs release];
     [tabBar release];
     [container release];
@@ -798,15 +762,51 @@
 - (void)busyTick:(NSTimer *)t
 {
     (void)t;
-    [self updateBusyDot];
+    [self updateBusyState];
 }
 
-- (void)updateBusyDot
+- (void)updateBusyState
 {
     BOOL busy = [self hasBusyProcess];
     if (busy == busyState) return;
     busyState = busy;
-    [busyDot setHidden:!busy];
+    [[self window] setDocumentEdited:busy];
+}
+
+- (BOOL)windowShouldClose:(NSWindow *)sender
+{
+    id delegate = [NSApp delegate];
+    if ([delegate respondsToSelector:@selector(isQuitting)] &&
+        [(AQTAppDelegate *)delegate isQuitting])
+        return YES;
+    if (closeConfirmed) return YES;
+    if (closeSheetVisible) return NO;
+    if (![self hasBusyProcess]) return YES;
+    {
+        NSAlert *a = [[[NSAlert alloc] init] autorelease];
+        [a setMessageText:@"Close window?"];
+        [a setInformativeText:
+            @"All processes in this window will be terminated."];
+        [a addButtonWithTitle:@"Terminate"];
+        [a addButtonWithTitle:@"Cancel"];
+        closeSheetVisible = YES;
+        [NSApp activateIgnoringOtherApps:YES];
+        [a beginSheetModalForWindow:sender modalDelegate:self
+            didEndSelector:@selector(closeSheetDidEnd:returnCode:contextInfo:)
+            contextInfo:NULL];
+    }
+    return NO;
+}
+
+- (void)closeSheetDidEnd:(NSAlert *)a returnCode:(int)code
+             contextInfo:(void *)ctx
+{
+    (void)a; (void)ctx;
+    closeSheetVisible = NO;
+    if (code == NSAlertFirstButtonReturn) {
+        closeConfirmed = YES;
+        [[self window] performClose:nil];
+    }
 }
 
 - (void)windowWillClose:(NSNotification *)n

@@ -31,8 +31,9 @@
     AQTTerminalView *dragSource;
     AQTTerminalView *dragTarget;
     NSTimer *busyTimer;
-    NSView *busyDot;
     BOOL busyState;
+    BOOL closeConfirmed;
+    BOOL closeSheetVisible;
 }
 - (id)init;
 - (AQTTerminalView *)activePane;

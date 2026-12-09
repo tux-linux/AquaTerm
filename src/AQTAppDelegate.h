@@ -7,8 +7,11 @@
     AQTPreferencesController *prefs;
     BOOL demoMode;
     BOOL demoDark;
+    BOOL quitting;
+    BOOL quitSheetVisible;
 }
 - (AQTWindowController *)keyController;
+- (BOOL)isQuitting;
 - (void)installMenu;
 - (void)newWindow:(id)sender;
 - (void)newTab:(id)sender;

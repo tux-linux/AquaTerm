@@ -106,10 +106,14 @@ tab; the container then occupies the full content area.
 `AQTSession -isBusy` compares `tcgetpgrp(masterFD)` with the login shell's
 process group (`getpgid(childPID)`). It is true only for a foreground
 subprocess, not an idle shell. `AQTWindowController` polls every 0.6 s and
-shows a small red `AQTBusyDotView` over the window close button. The badge
-returns nil from `hitTest:` so the close button remains clickable.
-`applicationShouldTerminate:` checks all windows' busy state and shows an
-Aqua Cancel/Quit alert before terminating.
+uses the native `[window setDocumentEdited:busy]` API, which draws Tiger's
+darker document-edited dot inside the red close button. `windowShouldClose:`
+shows a window-attached sheet with Cancel and Terminate (Terminate is the
+first/default button) when the window has a busy process.
+`applicationShouldTerminate:` shows the same kind of sheet on the key window
+and returns `NSTerminateLater`, replying with
+`replyToApplicationShouldTerminate:` when the sheet ends. A `quitting` flag
+prevents a second prompt while the app is already terminating.
 
 Splitting is orientation-aware. If the active pane is already in a split with
 the same orientation, the new pane is added to that split and
@@ -243,8 +247,10 @@ normal double-clickable `.app`.
   - Add `~/Library/Application Support/AquaTerm/Themes/Test.theme`, restart,
     and confirm it appears under View → Theme and in Preferences.
   - With the shell at a prompt, the close button has no dot; run `sleep 20`
-    and a red dot appears. Press Cmd+Q while it runs and confirm the
-    Cancel/Quit alert; Cancel keeps the app running.
+    and the native document-edited dot appears. Press Cmd+W or Cmd+Q while it
+    runs and confirm the attached sheet shows Cancel (left) and Terminate
+    (right, default). Cancel keeps the window/app running; Terminate closes
+    the window or quits the app.
 
 Note: when the app is launched directly from an SSH shell rather than Finder,
 the WindowServer is reachable but the desktop pasteboard service may not be.

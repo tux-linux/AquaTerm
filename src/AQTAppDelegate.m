@@ -17,6 +17,8 @@ static NSMenuItem *add_item(NSMenu *m, NSString *title, SEL action,
 
 @interface AQTAppDelegate (Private)
 - (void)setThemeName:(NSString *)name;
+- (void)quitSheetDidEnd:(NSAlert *)a returnCode:(int)code
+            contextInfo:(void *)ctx;
 @end
 
 @implementation AQTAppDelegate
@@ -248,19 +250,54 @@ static NSMenuItem *add_item(NSMenu *m, NSString *title, SEL action,
             break;
         }
     }
-    if (!busy) return NSTerminateNow;
+    if (!busy) {
+        quitting = YES;
+        return NSTerminateNow;
+    }
+    if (quitSheetVisible) return NSTerminateCancel;
     {
         NSAlert *a = [[[NSAlert alloc] init] autorelease];
         [a setMessageText:@"Quit AquaTerm?"];
         [a setInformativeText:
-            @"A process is still running. Quitting will terminate it."];
+            @"All running processes will be terminated."];
+        [a addButtonWithTitle:@"Terminate"];
         [a addButtonWithTitle:@"Cancel"];
-        [a addButtonWithTitle:@"Quit"];
-        [NSApp activateIgnoringOtherApps:YES];
-        if ([a runModal] == NSAlertFirstButtonReturn)
-            return NSTerminateCancel;
+        {
+            AQTWindowController *k = [self keyController];
+            NSWindow *w = k ? [k window] : nil;
+            if (w && [w isVisible]) {
+                [NSApp activateIgnoringOtherApps:YES];
+                quitSheetVisible = YES;
+                [a beginSheetModalForWindow:w modalDelegate:self
+                    didEndSelector:@selector(quitSheetDidEnd:returnCode:contextInfo:)
+                    contextInfo:NULL];
+                return NSTerminateLater;
+            }
+        }
+        if ([a runModal] == NSAlertFirstButtonReturn) {
+            quitting = YES;
+            return NSTerminateNow;
+        }
+        return NSTerminateCancel;
     }
-    return NSTerminateNow;
+}
+
+- (void)quitSheetDidEnd:(NSAlert *)a returnCode:(int)code
+            contextInfo:(void *)ctx
+{
+    (void)a; (void)ctx;
+    quitSheetVisible = NO;
+    if (code == NSAlertFirstButtonReturn) {
+        quitting = YES;
+        [NSApp replyToApplicationShouldTerminate:YES];
+    } else {
+        [NSApp replyToApplicationShouldTerminate:NO];
+    }
+}
+
+- (BOOL)isQuitting
+{
+    return quitting;
 }
 
 - (AQTWindowController *)keyController

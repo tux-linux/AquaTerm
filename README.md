@@ -44,10 +44,12 @@ menus, and preferences are AppKit.
   Size and spacing use editable combo boxes; fractional values are accepted
   and rounded to hundredths.
 - A shell that exits closes its pane, or its tab when it is the only pane.
-- A red dot appears on the window close button while a **foreground subprocess**
-  is running (nvim, ssh, less, etc.); an idle login shell does not trigger it.
-- Cmd+Q asks for confirmation with Aqua Cancel/Quit buttons when a foreground
-  subprocess is running, instead of killing it silently.
+- While a **foreground subprocess** is running (nvim, ssh, less, etc.), the
+  native document-edited dot appears inside the red close button. An idle
+  login shell does not trigger it.
+- Cmd+Q and closing a window with a running subprocess show a window-attached
+  Aqua sheet with **Cancel** and **Terminate**; Terminate is on the right and
+  is the default.
 - Local shells only. There is deliberately no built-in SSH launcher; type
   `ssh` in the terminal as usual.
 
@@ -115,7 +117,7 @@ tab). These are NSUserDefaults argument-domain keys.
 | Cmd+= / Cmd+- | Bigger / smaller font |
 | Cmd+0 | Reset font size to 11 |
 | Cmd+, | Preferences |
-| Cmd+Q | Quit AquaTerm (asks first if a foreground subprocess is running) |
+| Cmd+Q | Quit AquaTerm (Terminate/Cancel sheet if a foreground subprocess is running) |
 | Cmd+? | Help |
 
 Terminal keys: arrows, Home/End, PageUp/PageDown, F1–F12, Option-as-Meta
