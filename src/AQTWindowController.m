@@ -33,6 +33,11 @@
 - (void)tabCloseSheetDidEnd:(NSAlert *)a returnCode:(int)code
                 contextInfo:(void *)ctx;
 - (void)closePendingTab;
+- (void)closeSplitPaneWithConfirmation:(AQTTerminalView *)pane;
+- (void)paneCloseSheetDidEnd:(NSAlert *)a returnCode:(int)code
+                 contextInfo:(void *)ctx;
+- (void)closePendingPane;
+- (void)closeSplitPane:(AQTTerminalView *)pane;
 @end
 
 @implementation AQTTab
@@ -143,6 +148,7 @@
     [container release];
     [contentView release];
     [theme release];
+    [pendingPane release];
     [super dealloc];
 }
 
@@ -525,65 +531,131 @@
         return;
     }
     if ([parent isKindOfClass:[NSSplitView class]]) {
-        NSArray *subs = [parent subviews];
-        NSView *sibling = nil;
-        NSView *grand = [parent superview];
-        NSRect f = [parent frame];
-        NSArray *grandSubs = nil;
-        if ([subs count] > 2) {
-            [pane removeFromSuperview];
-            [self equalizeSplitView:(NSSplitView *)parent];
-            {
-                NSArray *left = [parent subviews];
-                if ([left count] > 0) {
-                    AQTTerminalView *np =
-                        [self firstPaneInView:[left objectAtIndex:0]];
-                    if (np) {
-                        [tab setActivePane:np];
-                        [[self window] makeFirstResponder:np];
-                        [np refreshLayout];
-                    }
+        [self closeSplitPaneWithConfirmation:pane];
+        return;
+    }
+    [self updateTabBar];
+}
+
+- (void)closeSplitPaneWithConfirmation:(AQTTerminalView *)pane
+{
+    AQTSession *s;
+    if (!pane || paneCloseSheetVisible) return;
+    s = [pane session];
+    if (!s || ![s isBusy] ||
+        ![[NSUserDefaults standardUserDefaults] boolForKey:@"AQTConfirmTabClose"]) {
+        [self closeSplitPane:pane];
+        return;
+    }
+    pendingPane = [pane retain];
+    paneCloseSheetVisible = YES;
+    {
+        NSAlert *a = [[[NSAlert alloc] init] autorelease];
+        [a setMessageText:@"Close split pane?"];
+        [a setInformativeText:
+            @"All processes in this pane will be terminated."];
+        [a addButtonWithTitle:@"Terminate"];
+        [a addButtonWithTitle:@"Cancel"];
+        [NSApp activateIgnoringOtherApps:YES];
+        [a beginSheetModalForWindow:[self window] modalDelegate:self
+            didEndSelector:@selector(paneCloseSheetDidEnd:returnCode:contextInfo:)
+            contextInfo:NULL];
+    }
+}
+
+- (void)paneCloseSheetDidEnd:(NSAlert *)a returnCode:(int)code
+                 contextInfo:(void *)ctx
+{
+    (void)a; (void)ctx;
+    paneCloseSheetVisible = NO;
+    if (code == NSAlertFirstButtonReturn) {
+        [self performSelector:@selector(closePendingPane)
+                   withObject:nil afterDelay:0.0];
+    } else {
+        [pendingPane release];
+        pendingPane = nil;
+    }
+}
+
+- (void)closePendingPane
+{
+    AQTTerminalView *p = pendingPane;
+    pendingPane = nil;
+    if (p) {
+        [self closeSplitPane:p];
+        [p release];
+    }
+}
+
+- (void)closeSplitPane:(AQTTerminalView *)pane
+{
+    AQTTab *tab = [self tabForView:pane];
+    NSView *parent;
+    NSArray *subs;
+    NSView *sibling = nil;
+    NSView *grand;
+    NSRect f;
+    NSArray *grandSubs = nil;
+    NSEnumerator *e;
+    NSView *sub;
+    if (!tab || !pane) return;
+    parent = [pane superview];
+    if (!parent || ![parent isKindOfClass:[NSSplitView class]]) return;
+    subs = [parent subviews];
+    grand = [parent superview];
+    f = [parent frame];
+    if ([subs count] > 2) {
+        [pane removeFromSuperview];
+        [self equalizeSplitView:(NSSplitView *)parent];
+        {
+            NSArray *left = [parent subviews];
+            if ([left count] > 0) {
+                AQTTerminalView *np =
+                    [self firstPaneInView:[left objectAtIndex:0]];
+                if (np) {
+                    [tab setActivePane:np];
+                    [[self window] makeFirstResponder:np];
+                    [np refreshLayout];
                 }
             }
-            [self updateTabBar];
-            return;
         }
-        NSEnumerator *e = [subs objectEnumerator];
-        NSView *sub;
-        while ((sub = [e nextObject])) if (sub != (NSView *)pane) sibling = sub;
-        if (!sibling) return;
-        if (grand != container && [grand isKindOfClass:[NSSplitView class]])
-            grandSubs = [[grand subviews] copy];
-        [sibling retain];
-        [sibling removeFromSuperview];
-        if (grand == container) {
-            [parent removeFromSuperview];
-            [tab setRootView:sibling];
-            [container addSubview:sibling];
-            [sibling setFrame:[container bounds]];
+        [self updateTabBar];
+        return;
+    }
+    e = [subs objectEnumerator];
+    while ((sub = [e nextObject])) if (sub != (NSView *)pane) sibling = sub;
+    if (!sibling) return;
+    if (grand != container && [grand isKindOfClass:[NSSplitView class]])
+        grandSubs = [[grand subviews] copy];
+    [sibling retain];
+    [sibling removeFromSuperview];
+    if (grand == container) {
+        [parent removeFromSuperview];
+        [tab setRootView:sibling];
+        [container addSubview:sibling];
+        [sibling setFrame:[container bounds]];
+    } else {
+        [sibling setFrame:f];
+        [parent removeFromSuperview];
+        if (grandSubs) {
+            [self rebuildSubviewsOf:grand order:grandSubs replacing:parent
+                                with:sibling];
+            [grandSubs release];
         } else {
-            [sibling setFrame:f];
-            [parent removeFromSuperview];
-            if (grandSubs) {
-                [self rebuildSubviewsOf:grand order:grandSubs replacing:parent
-                                    with:sibling];
-                [grandSubs release];
-            } else {
-                [grand addSubview:sibling];
-                if ([grand isKindOfClass:[NSSplitView class]])
-                    [(NSSplitView *)grand adjustSubviews];
-            }
+            [grand addSubview:sibling];
+            if ([grand isKindOfClass:[NSSplitView class]])
+                [(NSSplitView *)grand adjustSubviews];
         }
-        [sibling setNeedsDisplay:YES];
-        if ([sibling isKindOfClass:[AQTTerminalView class]])
-            [(AQTTerminalView *)sibling refreshLayout];
-        [sibling release];
-        {
-            AQTTerminalView *np = [self firstPaneInView:sibling];
-            if (np) {
-                [tab setActivePane:np];
-                [[self window] makeFirstResponder:np];
-            }
+    }
+    [sibling setNeedsDisplay:YES];
+    if ([sibling isKindOfClass:[AQTTerminalView class]])
+        [(AQTTerminalView *)sibling refreshLayout];
+    [sibling release];
+    {
+        AQTTerminalView *np = [self firstPaneInView:sibling];
+        if (np) {
+            [tab setActivePane:np];
+            [[self window] makeFirstResponder:np];
         }
     }
     [self updateTabBar];
@@ -795,6 +867,13 @@
     sb = [[b session] retain];
     [a takeSession:sb];
     [b takeSession:sa];
+    /* takeSession: clears the old session's delegate.  Because the sessions
+       are exchanged, the second call clears the delegate the first call
+       installed on the other view.  Reinstall both after the swap. */
+    [sb setDelegate:(id)a];
+    [sa setDelegate:(id)b];
+    [a setNeedsDisplay:YES];
+    [b setNeedsDisplay:YES];
     [sa release];
     [sb release];
     [t setActivePane:b];

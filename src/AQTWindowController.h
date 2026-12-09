@@ -40,6 +40,8 @@
     BOOL autoClosing;
     int pendingTabIndex;
     BOOL tabCloseSheetVisible;
+    AQTTerminalView *pendingPane;
+    BOOL paneCloseSheetVisible;
 }
 - (id)init;
 - (AQTTerminalView *)activePane;

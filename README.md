@@ -201,7 +201,7 @@ Open with **Cmd+,**. Changes apply immediately; the **Apply** button applies and
 - Option as Meta.
 - Allow applications to set the clipboard with OSC 52.
 - Confirm closing a busy window.
-- Confirm closing a busy tab.
+- Confirm closing busy tabs and split panes.
 
 ## Testing the core
 

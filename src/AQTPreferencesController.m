@@ -253,8 +253,8 @@
 
     tabCloseCheck = [[NSButton alloc] initWithFrame:NSMakeRect(116, 131, 320, 22)];
     [tabCloseCheck setButtonType:NSSwitchButton];
-    [tabCloseCheck setTitle:@"Confirm closing a busy tab"];
-    [tabCloseCheck setToolTip:@"Ask before terminating processes running in this tab."];
+    [tabCloseCheck setTitle:@"Confirm closing busy tabs and panes"];
+    [tabCloseCheck setToolTip:@"Ask before terminating processes in a tab or split pane."];
     [tabCloseCheck setFont:[NSFont systemFontOfSize:12.0f]];
     [cv addSubview:tabCloseCheck];
     [tabCloseCheck release];

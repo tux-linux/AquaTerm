@@ -140,9 +140,11 @@ process (`hasBusyProcess`); a plain shell prompt closes without a prompt. The
 `Terminate` button is first (right/default), `Cancel` second.
 `closeTabWithConfirmation:` is shared by Cmd+W and the tab strip's X; it
 shows a sheet when `AQTConfirmTabClose` is on and that tab has a foreground
-process (`tabHasBusyProcess:`). Both sheets defer the actual close to the next
-run loop so the sheet is fully dismissed before `-[NSWindow close]` or
-`closeTabIndex:` runs. Automatic closes caused by a shell exiting set
+process (`tabHasBusyProcess:`). `closeSplitPaneWithConfirmation:` handles
+closing one pane inside a split view, using the same preference and `isBusy`
+check. All sheets defer the actual close to the next run loop so the sheet is
+fully dismissed before `-[NSWindow close]`, `closeTabIndex:`, or
+`closeSplitPane:` runs. Automatic closes caused by a shell exiting set
 `autoClosing` and bypass both sheets. Cmd+W in the Preferences window is
 routed to `closePanel:` instead of the terminal.
 
@@ -163,8 +165,11 @@ closes its pane/tab through `terminalViewDidExit:`.
 Pane rearrangement is a session swap: dragging a pane header onto another
 pane in the same tab swaps the two `AQTSession` objects between the
 `AQTTerminalView`s (`takeSession:`), resizes each PTY to its new view, and
-updates the tab title/focus. This avoids reparenting the view tree and keeps
-nested layouts intact. A blue 2 px border highlights the drop target.
+updates the tab title/focus. Because `takeSession:` clears the old session's
+delegate, the two delegates are reinstalled after both calls; otherwise the
+drag-source pane parses output without drawing until focus changes. This
+avoids reparenting the view tree and keeps nested layouts intact. A blue 2 px
+border highlights the drop target.
 
 The tab bar is a custom `NSView`. It uses the real Tiger metal texture via
 `HIThemeDrawBackground` with `kThemeBackgroundMetal`, then draws rounded Aqua
@@ -276,7 +281,8 @@ normal double-clickable `.app`.
   - With one tab the tab strip is hidden; Cmd+T shows it, and `exit` in the
     new shell closes the tab again.
   - Drag a split divider to resize. Drag a pane header onto the other pane to
-    swap their sessions.
+    swap their sessions. After several swaps, type in each pane (especially
+    the drag-source pane); every keystroke must echo immediately.
   - Cmd+D twice gives three equal columns; Cmd+D again gives four equal
     columns. Cmd+W in a 3+-pane split re-equalizes the remaining panes.
   - In `nvim` or `vim` with `:set mouse=a`, click to position the cursor,
@@ -297,8 +303,10 @@ normal double-clickable `.app`.
     it shows the window-close sheet only when a foreground process is running
     and `AQTConfirmWindowClose` is on. Cmd+W on a tab with other tabs likewise
     closes immediately at a prompt, and shows the tab-close sheet only when
-    that tab has a foreground process and `AQTConfirmTabClose` is on. Clicking
-    the red close button and choosing Terminate must close the window.
+    that tab has a foreground process and `AQTConfirmTabClose` is on. Split
+    the pane, run `sleep 20` in one side, and press Cmd+W: the split-pane sheet
+    must appear; Cancel keeps it open. Clicking the red close button and
+    choosing Terminate must close the window.
   - Cmd+Option+Left/Right moves focus across split panes. Shift+Left/Right
     selects the previous/next tab.
   - Run `vim file.txt`: the selected tab and window title show `vim
