@@ -47,9 +47,20 @@ menus, and preferences are AppKit.
 - While a **foreground subprocess** is running (nvim, ssh, less, etc.), the
   native document-edited dot appears inside the red close button. An idle
   login shell does not trigger it.
-- Cmd+Q and closing a window with a running subprocess show a window-attached
-  Aqua sheet with **Cancel** and **Terminate**; Terminate is on the right and
-  is the default.
+- Tab and window titles follow the **foreground process** and its CLI
+  arguments (`vim file.txt`, `ssh host`, …), truncated with `...` when too
+  long. They fall back to the shell/OSC title when the foreground process
+  exits.
+- A small gray dot appears to the left of an inactive tab's name when that
+  tab produces new output. Selecting the tab clears the dot.
+- Closing a window or tab shows a window-attached Aqua sheet with **Cancel**
+  and **Terminate** (Terminate is on the right and is the default). Separate
+  Preferences checkboxes control the window-close and tab-close sheets.
+  Cmd+W closes the Preferences window when it is focused.
+- Cmd+Q shows a Terminate/Cancel sheet when a foreground subprocess is
+  running.
+- Cmd+Option+Left/Right focuses the previous/next split pane. Shift+Left and
+  Shift+Right select the previous/next tab.
 - Local shells only. There is deliberately no built-in SSH launcher; type
   `ssh` in the terminal as usual.
 
@@ -104,8 +115,9 @@ tab). These are NSUserDefaults argument-domain keys.
 | --- | --- |
 | Cmd+N | New window |
 | Cmd+T | New tab |
-| Cmd+W | Close pane, or tab if the pane is alone |
+| Cmd+W | Close pane, tab, or window; closes Preferences when it is focused |
 | Cmd+Shift+W | Close window |
+| Shift+Left / Shift+Right | Previous / next tab |
 | Cmd+D | Split left/right |
 | Cmd+Shift+D | Split top/bottom |
 | Cmd+1 … Cmd+9 | Select tab |
@@ -188,6 +200,8 @@ Open with **Cmd+,**. Settings apply immediately to existing terminals:
 - Scrollback line count.
 - Option as Meta.
 - Allow applications to set the clipboard with OSC 52.
+- Confirm closing a window.
+- Confirm closing a tab.
 
 ## Testing the core
 

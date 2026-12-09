@@ -11,6 +11,8 @@
     NSTextField *scrollField;
     NSButton *metaCheck;
     NSButton *oscCheck;
+    NSButton *windowCloseCheck;
+    NSButton *tabCloseCheck;
 }
 - (void)applySettings:(id)sender;
 - (void)closePanel:(id)sender;

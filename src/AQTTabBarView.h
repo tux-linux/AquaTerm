@@ -12,6 +12,7 @@
 
 @interface AQTTabBarView : NSView {
     NSArray *titles;
+    NSArray *activities;
     int selectedIndex;
     id<AQTTabBarDelegate> delegate;
     NSRect tabRects[64];
@@ -19,7 +20,7 @@
     NSRect plusRect;
     int tabCount;
 }
-- (void)setTitles:(NSArray *)t selectedIndex:(int)index;
+- (void)setTitles:(NSArray *)t selectedIndex:(int)index activities:(NSArray *)a;
 - (int)selectedIndex;
 - (void)setDelegate:(id<AQTTabBarDelegate>)d;
 - (void)layoutTabs;

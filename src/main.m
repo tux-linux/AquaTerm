@@ -22,6 +22,8 @@ int main(int argc, const char *argv[])
         [NSNumber numberWithInt:5000], @"AQTScrollback",
         [NSNumber numberWithBool:NO], @"AQTOptionAsMeta",
         [NSNumber numberWithBool:YES], @"AQTAllowOSC52",
+        [NSNumber numberWithBool:YES], @"AQTConfirmWindowClose",
+        [NSNumber numberWithBool:YES], @"AQTConfirmTabClose",
         nil];
     [[NSUserDefaults standardUserDefaults] registerDefaults:defaults];
 

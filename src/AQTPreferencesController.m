@@ -50,7 +50,7 @@
 - (id)init
 {
     NSWindow *w;
-    NSRect frame = NSMakeRect(0, 0, 460, 400);
+    NSRect frame = NSMakeRect(0, 0, 460, 460);
 
     w = [[NSWindow alloc] initWithContentRect:frame
         styleMask:(NSTitledWindowMask | NSClosableWindowMask)
@@ -106,16 +106,16 @@
     NSButton *note;
     NSButton *apply, *close;
 
-    [self addLabel:@"Theme:" frame:NSMakeRect(20, 353, 88, 26)];
-    themePopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(118, 353, 320, 26)
+    [self addLabel:@"Theme:" frame:NSMakeRect(20, 413, 88, 26)];
+    themePopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(118, 413, 320, 26)
                                             pullsDown:NO];
     [themePopup setTarget:self];
     [themePopup setAction:@selector(applySettings:)];
     [cv addSubview:themePopup];
     [themePopup release];
 
-    [self addLabel:@"Font:" frame:NSMakeRect(20, 319, 88, 26)];
-    fontPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(118, 319, 210, 26)
+    [self addLabel:@"Font:" frame:NSMakeRect(20, 379, 88, 26)];
+    fontPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(118, 379, 210, 26)
                                            pullsDown:NO];
     [self addFont:@"Monaco" toPopup:fontPopup];
     [self addFont:@"Courier New" toPopup:fontPopup];
@@ -130,8 +130,8 @@
     [cv addSubview:fontPopup];
     [fontPopup release];
 
-    [self addLabel:@"Size:" frame:NSMakeRect(20, 285, 88, 26)];
-    sizeCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(118, 285, 90, 26)];
+    [self addLabel:@"Size:" frame:NSMakeRect(20, 345, 88, 26)];
+    sizeCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(118, 345, 90, 26)];
     {
         NSArray *sizes = [NSArray arrayWithObjects:
             @"9", @"10", @"11", @"12", @"13", @"14", @"16",
@@ -146,8 +146,8 @@
     [cv addSubview:sizeCombo];
     [sizeCombo release];
 
-    [self addLabel:@"Weight:" frame:NSMakeRect(220, 285, 70, 26)];
-    weightPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(298, 285, 140, 26)
+    [self addLabel:@"Weight:" frame:NSMakeRect(220, 345, 70, 26)];
+    weightPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(298, 345, 140, 26)
                                              pullsDown:NO];
     [weightPopup addItemWithTitle:@"Regular"];
     [weightPopup addItemWithTitle:@"Bold"];
@@ -156,8 +156,8 @@
     [cv addSubview:weightPopup];
     [weightPopup release];
 
-    [self addLabel:@"Line spacing:" frame:NSMakeRect(20, 251, 88, 26)];
-    lineCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(118, 251, 90, 26)];
+    [self addLabel:@"Line spacing:" frame:NSMakeRect(20, 311, 88, 26)];
+    lineCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(118, 311, 90, 26)];
     {
         NSArray *vals = [NSArray arrayWithObjects:
             @"-4", @"-3", @"-2", @"-1", @"0", @"1", @"2", @"3",
@@ -173,8 +173,8 @@
     [cv addSubview:lineCombo];
     [lineCombo release];
 
-    [self addLabel:@"Letter spacing:" frame:NSMakeRect(20, 217, 88, 26)];
-    letterCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(118, 217, 90, 26)];
+    [self addLabel:@"Letter spacing:" frame:NSMakeRect(20, 277, 88, 26)];
+    letterCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(118, 277, 90, 26)];
     {
         NSArray *vals = [NSArray arrayWithObjects:
             @"-2", @"-1", @"0", @"1", @"2", @"3", @"4", @"6", nil];
@@ -189,36 +189,50 @@
     [cv addSubview:letterCombo];
     [letterCombo release];
 
-    [self addLabel:@"Shell:" frame:NSMakeRect(20, 177, 88, 26)];
-    shellField = [[NSTextField alloc] initWithFrame:NSMakeRect(118, 177, 320, 26)];
+    [self addLabel:@"Shell:" frame:NSMakeRect(20, 237, 88, 26)];
+    shellField = [[NSTextField alloc] initWithFrame:NSMakeRect(118, 237, 320, 26)];
     [shellField setFont:[NSFont systemFontOfSize:12.0f]];
     [[shellField cell] setPlaceholderString:@"$SHELL"];
     [shellField setToolTip:@"Absolute path to the shell. Empty uses $SHELL."];
     [cv addSubview:shellField];
     [shellField release];
 
-    [self addLabel:@"Scrollback:" frame:NSMakeRect(20, 139, 88, 26)];
-    scrollField = [[NSTextField alloc] initWithFrame:NSMakeRect(118, 139, 90, 26)];
+    [self addLabel:@"Scrollback:" frame:NSMakeRect(20, 199, 88, 26)];
+    scrollField = [[NSTextField alloc] initWithFrame:NSMakeRect(118, 199, 90, 26)];
     [scrollField setFont:[NSFont systemFontOfSize:12.0f]];
     [scrollField setToolTip:@"Number of lines kept above the viewport."];
     [cv addSubview:scrollField];
     [scrollField release];
 
-    metaCheck = [[NSButton alloc] initWithFrame:NSMakeRect(116, 99, 320, 22)];
+    windowCloseCheck = [[NSButton alloc] initWithFrame:NSMakeRect(116, 159, 320, 22)];
+    [windowCloseCheck setButtonType:NSSwitchButton];
+    [windowCloseCheck setTitle:@"Confirm closing a window"];
+    [windowCloseCheck setFont:[NSFont systemFontOfSize:12.0f]];
+    [cv addSubview:windowCloseCheck];
+    [windowCloseCheck release];
+
+    tabCloseCheck = [[NSButton alloc] initWithFrame:NSMakeRect(116, 131, 320, 22)];
+    [tabCloseCheck setButtonType:NSSwitchButton];
+    [tabCloseCheck setTitle:@"Confirm closing a tab"];
+    [tabCloseCheck setFont:[NSFont systemFontOfSize:12.0f]];
+    [cv addSubview:tabCloseCheck];
+    [tabCloseCheck release];
+
+    metaCheck = [[NSButton alloc] initWithFrame:NSMakeRect(116, 101, 320, 22)];
     [metaCheck setButtonType:NSSwitchButton];
     [metaCheck setTitle:@"Use Option key as Meta"];
     [metaCheck setFont:[NSFont systemFontOfSize:12.0f]];
     [cv addSubview:metaCheck];
     [metaCheck release];
 
-    oscCheck = [[NSButton alloc] initWithFrame:NSMakeRect(116, 71, 320, 22)];
+    oscCheck = [[NSButton alloc] initWithFrame:NSMakeRect(116, 73, 320, 22)];
     [oscCheck setButtonType:NSSwitchButton];
     [oscCheck setTitle:@"Allow applications to set the clipboard (OSC 52)"];
     [oscCheck setFont:[NSFont systemFontOfSize:12.0f]];
     [cv addSubview:oscCheck];
     [oscCheck release];
 
-    note = [[NSButton alloc] initWithFrame:NSMakeRect(20, 43, 418, 20)];
+    note = [[NSButton alloc] initWithFrame:NSMakeRect(20, 45, 418, 20)];
     [note setButtonType:NSMomentaryPushButton];
     [note setBordered:NO];
     [note setTitle:@"Changes apply immediately. Restart to pick up edited theme files."];
@@ -227,7 +241,7 @@
     [cv addSubview:note];
     [note release];
 
-    apply = [[NSButton alloc] initWithFrame:NSMakeRect(238, 9, 100, 30)];
+    apply = [[NSButton alloc] initWithFrame:NSMakeRect(238, 11, 100, 30)];
     [apply setTitle:@"Apply"];
     [apply setBezelStyle:NSRoundedBezelStyle];
     [apply setFont:[NSFont systemFontOfSize:13.0f]];
@@ -237,7 +251,7 @@
     [cv addSubview:apply];
     [apply release];
 
-    close = [[NSButton alloc] initWithFrame:NSMakeRect(344, 9, 100, 30)];
+    close = [[NSButton alloc] initWithFrame:NSMakeRect(344, 11, 100, 30)];
     [close setTitle:@"Close"];
     [close setBezelStyle:NSRoundedBezelStyle];
     [close setFont:[NSFont systemFontOfSize:13.0f]];
@@ -271,6 +285,8 @@
         (int)[d integerForKey:@"AQTScrollback"]]];
     [metaCheck setState:([d boolForKey:@"AQTOptionAsMeta"] ? NSOnState : NSOffState)];
     [oscCheck setState:([d boolForKey:@"AQTAllowOSC52"] ? NSOnState : NSOffState)];
+    [windowCloseCheck setState:([d boolForKey:@"AQTConfirmWindowClose"] ? NSOnState : NSOffState)];
+    [tabCloseCheck setState:([d boolForKey:@"AQTConfirmTabClose"] ? NSOnState : NSOffState)];
 }
 
 - (void)showWindow:(id)sender
@@ -309,6 +325,8 @@
     [d setInteger:sb forKey:@"AQTScrollback"];
     [d setBool:([metaCheck state] == NSOnState) forKey:@"AQTOptionAsMeta"];
     [d setBool:([oscCheck state] == NSOnState) forKey:@"AQTAllowOSC52"];
+    [d setBool:([windowCloseCheck state] == NSOnState) forKey:@"AQTConfirmWindowClose"];
+    [d setBool:([tabCloseCheck state] == NSOnState) forKey:@"AQTConfirmTabClose"];
     [d synchronize];
 
     [sizeCombo setStringValue:[NSString stringWithFormat:@"%g", size]];

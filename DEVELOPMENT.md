@@ -107,9 +107,26 @@ tab; the container then occupies the full content area.
 process group (`getpgid(childPID)`). It is true only for a foreground
 subprocess, not an idle shell. `AQTWindowController` polls every 0.6 s and
 uses the native `[window setDocumentEdited:busy]` API, which draws Tiger's
-darker document-edited dot inside the red close button. `windowShouldClose:`
-shows a window-attached sheet with Cancel and Terminate (Terminate is the
-first/default button) when the window has a busy process.
+darker document-edited dot inside the red close button.
+
+The same poll refreshes tab/window titles through `AQTSession
+-displayTitle`. For a busy session it runs `/bin/ps -ww -p <fg-pgrp> -o
+command=`, caches the result per foreground pid, strips the directory from
+argv[0], and truncates to 80 chars with `...`; otherwise it returns the
+shell/OSC title. `sessionDidProduceOutput:` marks a non-selected tab as
+having activity, and the tab bar draws a gray dot left of its title until the
+tab is selected.
+
+`windowShouldClose:` shows a window-attached sheet when the
+`AQTConfirmWindowClose` default is on, regardless of whether a subprocess is
+running; the `Terminate` button is first (right/default), `Cancel` second.
+`closeTabWithConfirmation:` is shared by Cmd+W and the tab strip's X; it
+shows a sheet when `AQTConfirmTabClose` is on. Both sheets defer the actual
+close to the next run loop so the sheet is fully dismissed before `-[NSWindow
+close]` or `closeTabIndex:` runs. Automatic closes caused by a shell exiting
+set `autoClosing` and bypass both sheets. Cmd+W in the Preferences window is
+routed to `closePanel:` instead of the terminal.
+
 `applicationShouldTerminate:` shows the same kind of sheet on the key window
 and returns `NSTerminateLater`, replying with
 `replyToApplicationShouldTerminate:` when the sheet ends. A `quitting` flag
@@ -251,6 +268,18 @@ normal double-clickable `.app`.
     runs and confirm the attached sheet shows Cancel (left) and Terminate
     (right, default). Cancel keeps the window/app running; Terminate closes
     the window or quits the app.
+  - Cmd+W on the last tab shows the window-close sheet (or closes immediately
+    when `AQTConfirmWindowClose` is off). Cmd+W on a tab with other tabs shows
+    the tab-close sheet (or closes immediately when `AQTConfirmTabClose` is
+    off). Clicking the red close button and choosing Terminate must close the
+    window.
+  - Cmd+Option+Left/Right moves focus across split panes. Shift+Left/Right
+    selects the previous/next tab.
+  - Run `vim file.txt`: the selected tab and window title show `vim
+    file.txt`; switch to another tab and let a command produce output; a gray
+    activity dot appears left of that tab's title.
+  - Cmd+W in Preferences closes only the Preferences window; the terminal
+    window stays.
 
 Note: when the app is launched directly from an SSH shell rather than Finder,
 the WindowServer is reachable but the desktop pasteboard service may not be.

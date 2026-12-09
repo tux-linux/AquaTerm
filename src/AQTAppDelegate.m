@@ -350,7 +350,17 @@ static NSMenuItem *add_item(NSMenu *m, NSString *title, SEL action,
 - (void)newTab:(id)sender { [[self keyController] newTab:sender]; }
 - (void)splitVertical:(id)sender { [[self keyController] splitVertical:sender]; }
 - (void)splitHorizontal:(id)sender { [[self keyController] splitHorizontal:sender]; }
-- (void)closePaneOrTab:(id)sender { [[self keyController] closePaneOrTab:sender]; }
+- (void)closePaneOrTab:(id)sender
+{
+    AQTWindowController *wc;
+    (void)sender;
+    if (prefs && [NSApp keyWindow] == [prefs window]) {
+        [prefs closePanel:nil];
+        return;
+    }
+    wc = [self keyController];
+    [wc closePaneOrTab:nil];
+}
 - (void)closeWindowAction:(id)sender { [[self keyController] closeWindowAction:sender]; }
 - (void)nextTab:(id)sender { [[self keyController] selectNextTab:sender]; }
 - (void)previousTab:(id)sender { [[self keyController] selectPreviousTab:sender]; }

@@ -5,6 +5,7 @@
 
 @protocol AQTSessionDelegate
 - (void)sessionDidUpdate:(AQTSession *)session;
+- (void)sessionDidProduceOutput:(AQTSession *)session;
 - (void)session:(AQTSession *)session didSetTitle:(NSString *)title;
 - (void)sessionDidExit:(AQTSession *)session;
 @end
@@ -21,6 +22,8 @@
     NSString *title;
     NSString *shellPath;
     int cols, rows;
+    pid_t titlePid;
+    NSString *processTitleCache;
 }
 - (id)initWithShell:(NSString *)shell cols:(int)c rows:(int)r
            scrollback:(int)sb;
@@ -31,6 +34,7 @@
 - (void)writeBytes:(const char *)bytes length:(int)len;
 - (void)clearScreenAndScrollback;
 - (NSString *)title;
+- (NSString *)displayTitle;
 - (NSString *)shellPath;
 - (int)cols;
 - (int)rows;

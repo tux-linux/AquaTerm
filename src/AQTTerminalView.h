@@ -10,6 +10,11 @@
 - (void)terminalViewBeginPaneDrag:(AQTTerminalView *)view;
 - (void)terminalView:(AQTTerminalView *)view paneDragMovedToScreen:(NSPoint)p;
 - (void)terminalView:(AQTTerminalView *)view endPaneDragAtScreen:(NSPoint)p;
+- (void)terminalViewRequestNextTab:(AQTTerminalView *)view;
+- (void)terminalViewRequestPreviousTab:(AQTTerminalView *)view;
+- (void)terminalViewRequestNextPane:(AQTTerminalView *)view;
+- (void)terminalViewRequestPreviousPane:(AQTTerminalView *)view;
+- (void)terminalViewDidProduceOutput:(AQTTerminalView *)view;
 @end
 
 @interface AQTTerminalView : NSView {

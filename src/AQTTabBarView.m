@@ -3,7 +3,7 @@
 
 static NSString *ellipsis_string(void)
 {
-    return [NSString stringWithFormat:@"%C", (unichar)0x2026];
+    return @"...";
 }
 
 static NSString *truncate_to_width(NSString *s, float maxW, NSDictionary *attrs)
@@ -63,6 +63,7 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
     self = [super initWithFrame:frame];
     if (self) {
         titles = [[NSArray alloc] init];
+        activities = [[NSArray alloc] init];
         selectedIndex = 0;
         tabCount = 0;
     }
@@ -72,13 +73,16 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
 - (void)dealloc
 {
     [titles release];
+    [activities release];
     [super dealloc];
 }
 
-- (void)setTitles:(NSArray *)t selectedIndex:(int)index
+- (void)setTitles:(NSArray *)t selectedIndex:(int)index activities:(NSArray *)a
 {
     [titles release];
     titles = [t copy];
+    [activities release];
+    activities = [a copy];
     selectedIndex = index;
     if (selectedIndex >= (int)[titles count]) selectedIndex = (int)[titles count] - 1;
     if (selectedIndex < 0) selectedIndex = 0;
@@ -112,7 +116,7 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
                                    12.0f, 12.0f);
         x += tw;
     }
-    plusRect = NSMakeRect(x + 4.0f, (h - 17.0f) / 2.0f, 21.0f, 17.0f);
+    plusRect = NSMakeRect(x + 4.0f, 8.0f, 28.0f, h - 10.0f);
 }
 
 - (void)drawRect:(NSRect)dirty
@@ -149,10 +153,12 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
     [self layoutTabs];
     for (i = 0; i < tabCount; i++) {
         BOOL sel = (i == selectedIndex);
+        BOOL act = (i < (int)[activities count]) &&
+                   [[activities objectAtIndex:i] boolValue];
         NSRect hit = tabRects[i];
         NSRect r = NSMakeRect(hit.origin.x, sel ? 0.0f : 8.0f,
-                              hit.size.width, sel ? h : h - 8.0f);
-        NSBezierPath *path = top_rounded_path(r, 5.0f);
+                              hit.size.width, sel ? h - 2.0f : h - 10.0f);
+        NSBezierPath *path = top_rounded_path(r, 6.5f);
 
         if (sel)
             fill_vgradient_color(r, 0.99f, 1.00f, 1.00f, 0.89f, 0.93f, 0.98f);
@@ -187,6 +193,12 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
                                                     hit.size.width, 1.0f),
                                          NSCompositeSourceOver);
             }
+            if (act) {
+                NSRect dr = NSMakeRect(r.origin.x + 6.0f,
+                                       NSMidY(hit) - 2.5f, 5.0f, 5.0f);
+                [[NSColor colorWithCalibratedWhite:0.45f alpha:1.0f] set];
+                [[NSBezierPath bezierPathWithOvalInRect:dr] fill];
+            }
         }
 
         {
@@ -196,10 +208,17 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
                 (sel ? [NSColor blackColor]
                      : [NSColor colorWithCalibratedWhite:0.24f alpha:1.0f]),
                 NSForegroundColorAttributeName, nil];
-            NSString *title = truncate_to_width([titles objectAtIndex:i],
-                                                r.size.width - 30.0f, attrs);
-            NSSize ts = [title sizeWithAttributes:attrs];
-            [title drawAtPoint:NSMakePoint(r.origin.x + 9.0f,
+            float tx = r.origin.x + 9.0f;
+            float avail = r.size.width - 30.0f;
+            NSString *title;
+            NSSize ts;
+            if (act && !sel) {
+                tx += 9.0f;
+                avail -= 9.0f;
+            }
+            title = truncate_to_width([titles objectAtIndex:i], avail, attrs);
+            ts = [title sizeWithAttributes:attrs];
+            [title drawAtPoint:NSMakePoint(tx,
                                            hit.origin.y + (hit.size.height - ts.height) / 2.0f)
                 withAttributes:attrs];
         }
@@ -218,17 +237,17 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
     }
 
     {
-        NSBezierPath *p = top_rounded_path(plusRect, 4.0f);
-        fill_vgradient_color(plusRect, 0.94f, 0.96f, 0.99f, 0.75f, 0.78f, 0.82f);
-        [[NSColor colorWithCalibratedWhite:0.48f alpha:1.0f] set];
+        NSBezierPath *p = top_rounded_path(plusRect, 6.5f);
+        fill_vgradient_color(plusRect, 0.84f, 0.84f, 0.85f, 0.56f, 0.56f, 0.56f);
+        [[NSColor colorWithCalibratedWhite:0.56f alpha:1.0f] set];
         [p setLineWidth:1.0f];
         [p stroke];
-        NSRectFill(NSMakeRect(plusRect.origin.x + 6.0f,
+        NSRectFill(NSMakeRect(plusRect.origin.x + 8.0f,
                               plusRect.origin.y + plusRect.size.height / 2.0f - 0.5f,
-                              plusRect.size.width - 12.0f, 1.0f));
+                              plusRect.size.width - 16.0f, 1.0f));
         NSRectFill(NSMakeRect(plusRect.origin.x + plusRect.size.width / 2.0f - 0.5f,
-                              plusRect.origin.y + 5.0f,
-                              1.0f, plusRect.size.height - 10.0f));
+                              plusRect.origin.y + 4.0f,
+                              1.0f, plusRect.size.height - 8.0f));
     }
     (void)dirty;
 }

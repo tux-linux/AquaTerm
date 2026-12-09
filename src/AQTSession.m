@@ -10,12 +10,15 @@
 #import <termios.h>
 #import <stdlib.h>
 #import <string.h>
+#include <stdio.h>
+#import <sys/sysctl.h>
 
 @interface AQTSession (Private)
 - (void)noteTitle:(NSString *)t;
 - (void)handleData:(NSData *)d;
 - (void)handleExit:(id)unused;
 - (void)readThread:(id)unused;
+- (NSString *)processTitle;
 @end
 
 static const char *b64_decode(const char *in, int *outLen);
@@ -294,7 +297,10 @@ static const char *b64_decode(const char *in, int *outLen)
 - (void)handleData:(NSData *)d
 {
     aqt_vt_feed(&vt, (const unsigned char *)[d bytes], (int)[d length]);
-    if (delegate) [delegate sessionDidUpdate:self];
+    if (delegate) {
+        [delegate sessionDidUpdate:self];
+        [delegate sessionDidProduceOutput:self];
+    }
 }
 
 - (void)noteTitle:(NSString *)t
@@ -372,6 +378,12 @@ static const char *b64_decode(const char *in, int *outLen)
 - (AQTVT *)vtPtr { return &vt; }
 - (AQTScreen *)screen { return vt.scr; }
 - (NSString *)title { return title; }
+- (NSString *)displayTitle
+{
+    NSString *p = [self processTitle];
+    if (p) return p;
+    return title ? title : @"Terminal";
+}
 - (NSString *)shellPath { return shellPath; }
 - (int)cols { return cols; }
 - (int)rows { return rows; }
@@ -387,6 +399,89 @@ static const char *b64_decode(const char *in, int *outLen)
     if (sh <= 0) sh = childPID;
     return fg != sh;
 }
+
+- (NSString *)processTitle
+{
+    pid_t fg, sh;
+    FILE *fp;
+    char cmd[128];
+    char buf[512];
+    if (!alive || masterFD < 0) {
+        [processTitleCache release];
+        processTitleCache = nil;
+        titlePid = 0;
+        return nil;
+    }
+    fg = tcgetpgrp(masterFD);
+    if (fg <= 0) {
+        [processTitleCache release];
+        processTitleCache = nil;
+        titlePid = 0;
+        return nil;
+    }
+    sh = getpgid(childPID);
+    if (sh <= 0) sh = childPID;
+    if (fg == sh) {
+        [processTitleCache release];
+        processTitleCache = nil;
+        titlePid = 0;
+        return nil;
+    }
+    if (fg == titlePid && processTitleCache) return processTitleCache;
+
+    [processTitleCache release];
+    processTitleCache = nil;
+    titlePid = fg;
+
+    snprintf(cmd, sizeof(cmd), "/bin/ps -ww -p %d -o command=", (int)fg);
+    fp = popen(cmd, "r");
+    if (fp) {
+        NSMutableString *s = [NSMutableString string];
+        while (fgets(buf, sizeof(buf), fp)) {
+            NSString *line = [NSString stringWithUTF8String:buf];
+            if (line) [s appendString:line];
+        }
+        pclose(fp);
+        {
+            NSString *t = [s stringByTrimmingCharactersInSet:
+                [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+            if ([t length]) {
+                NSRange sp = [t rangeOfString:@" "];
+                NSString *first = t;
+                NSString *rest = @"";
+                if (sp.location != NSNotFound) {
+                    first = [t substringToIndex:sp.location];
+                    rest = [t substringFromIndex:sp.location];
+                }
+                t = [[first lastPathComponent] stringByAppendingString:rest];
+                if ([t length] > 80)
+                    t = [[t substringToIndex:77] stringByAppendingString:@"..."];
+                processTitleCache = [t copy];
+                return processTitleCache;
+            }
+        }
+    }
+
+    {
+        struct kinfo_proc kp;
+        size_t len = sizeof(kp);
+        int pmib[4];
+        pmib[0] = CTL_KERN;
+        pmib[1] = KERN_PROC;
+        pmib[2] = KERN_PROC_PID;
+        pmib[3] = (int)fg;
+        if (sysctl(pmib, 4, &kp, &len, NULL, 0) == 0) {
+            char comm[32];
+            strncpy(comm, kp.kp_proc.p_comm, sizeof(comm) - 1);
+            comm[sizeof(comm) - 1] = 0;
+            if (comm[0]) {
+                processTitleCache = [[NSString stringWithUTF8String:comm] copy];
+                return processTitleCache;
+            }
+        }
+    }
+    return nil;
+}
 - (void)setDelegate:(id<AQTSessionDelegate>)d { delegate = d; }
 
 - (void)dealloc
@@ -397,6 +492,7 @@ static const char *b64_decode(const char *in, int *outLen)
     [pending release];
     [title release];
     [shellPath release];
+    [processTitleCache release];
     [super dealloc];
 }
 

@@ -479,6 +479,12 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
     [self updateScroller];
 }
 
+- (void)sessionDidProduceOutput:(AQTSession *)s
+{
+    (void)s;
+    if (delegate) [delegate terminalViewDidProduceOutput:self];
+}
+
 - (void)session:(AQTSession *)s didSetTitle:(NSString *)t
 {
     (void)s;
@@ -1457,6 +1463,18 @@ static NSString *string_for_cell(AQTCell *c)
     vt = [session vtPtr];
     [self scrollToLine:0];
 
+    if ((flags & NSCommandKeyMask) && (flags & NSAlternateKeyMask) &&
+        !(flags & NSControlKeyMask)) {
+        if (kc == 123) {
+            if (delegate) [delegate terminalViewRequestPreviousPane:self];
+            return;
+        }
+        if (kc == 124) {
+            if (delegate) [delegate terminalViewRequestNextPane:self];
+            return;
+        }
+    }
+
     switch (kc) {
     case 51: /* delete / backspace */
         if (alt) [session writeBytes:"\033\177" length:2];
@@ -1472,8 +1490,18 @@ static NSString *string_for_cell(AQTCell *c)
         return;
     case 53:
         [session writeBytes:"\033" length:1]; return;
-    case 123: [self sendArrow:'D' flags:flags]; return;
-    case 124: [self sendArrow:'C' flags:flags]; return;
+    case 123:
+        if (shift && !(flags & NSCommandKeyMask) && !(flags & NSAlternateKeyMask)) {
+            if (delegate) [delegate terminalViewRequestPreviousTab:self];
+            return;
+        }
+        [self sendArrow:'D' flags:flags]; return;
+    case 124:
+        if (shift && !(flags & NSCommandKeyMask) && !(flags & NSAlternateKeyMask)) {
+            if (delegate) [delegate terminalViewRequestNextTab:self];
+            return;
+        }
+        [self sendArrow:'C' flags:flags]; return;
     case 125: [self sendArrow:'B' flags:flags]; return;
     case 126: [self sendArrow:'A' flags:flags]; return;
     case 115: /* home */

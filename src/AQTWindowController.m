@@ -24,8 +24,14 @@
 - (void)equalizeSplitView:(NSSplitView *)sp;
 - (void)busyTick:(NSTimer *)t;
 - (void)updateBusyState;
+- (void)refreshAllTitles;
 - (void)closeSheetDidEnd:(NSAlert *)a returnCode:(int)code
              contextInfo:(void *)ctx;
+- (void)finishWindowClose;
+- (void)closeTabWithConfirmation:(int)idx;
+- (void)tabCloseSheetDidEnd:(NSAlert *)a returnCode:(int)code
+                contextInfo:(void *)ctx;
+- (void)closePendingTab;
 @end
 
 @implementation AQTTab
@@ -69,10 +75,12 @@
     activePane = v;
     [self refreshTitle];
 }
+- (BOOL)hasActivity { return hasActivity; }
+- (void)setHasActivity:(BOOL)b { hasActivity = b; }
 - (void)refreshTitle
 {
     if (activePane && [activePane session])
-        [self setTitle:[[activePane session] title]];
+        [self setTitle:[[activePane session] displayTitle]];
 }
 
 @end
@@ -180,7 +188,7 @@
     AQTTerminalView *v = [self createPane];
     AQTTab *t;
     if (!v) { NSBeep(); return; }
-    t = [[AQTTab alloc] initWithRoot:v pane:v title:[[v session] title]];
+    t = [[AQTTab alloc] initWithRoot:v pane:v title:[[v session] displayTitle]];
     [tabs addObject:t];
     [t release];
     [self showTabIndex:(int)[tabs count] - 1];
@@ -202,6 +210,7 @@
         [[old rootView] removeFromSuperview];
     selectedIndex = index;
     t = [tabs objectAtIndex:index];
+    [t setHasActivity:NO];
     [[t rootView] setFrame:[container bounds]];
     [[t rootView] setAutoresizingMask:
         (NSViewWidthSizable | NSViewHeightSizable)];
@@ -235,10 +244,14 @@
 - (void)updateTabBar
 {
     NSMutableArray *titles = [NSMutableArray array];
+    NSMutableArray *acts = [NSMutableArray array];
     NSEnumerator *e = [tabs objectEnumerator];
     AQTTab *t;
-    while ((t = [e nextObject])) [titles addObject:[t title]];
-    [tabBar setTitles:titles selectedIndex:selectedIndex];
+    while ((t = [e nextObject])) {
+        [titles addObject:[t title]];
+        [acts addObject:[NSNumber numberWithBool:[t hasActivity]]];
+    }
+    [tabBar setTitles:titles selectedIndex:selectedIndex activities:acts];
     t = [self currentTab];
     if (t && [[t title] length]) [[self window] setTitle:[t title]];
     [self layoutContent];
@@ -494,8 +507,20 @@
     (void)sender;
     if (!pane) return;
     parent = [pane superview];
-    if (!parent || parent == container || [tab rootView] == (NSView *)pane) {
+    if (!parent) {
         [self closeTabIndex:selectedIndex];
+        return;
+    }
+    if (parent == container || [tab rootView] == (NSView *)pane) {
+        if ([tabs count] <= 1) {
+            [self closeTabIndex:selectedIndex];
+            return;
+        }
+        if (autoClosing) {
+            [self closeTabIndex:selectedIndex];
+            return;
+        }
+        [self closeTabWithConfirmation:selectedIndex];
         return;
     }
     if ([parent isKindOfClass:[NSSplitView class]]) {
@@ -643,7 +668,7 @@
 - (void)tabBar:(AQTTabBarView *)bar didCloseTab:(int)index
 {
     (void)bar;
-    [self closeTabIndex:index];
+    [self closeTabWithConfirmation:index];
 }
 
 - (void)tabBarDidRequestNewTab:(AQTTabBarView *)bar
@@ -674,7 +699,49 @@
     [t setActivePane:view];
     idx = (int)[tabs indexOfObject:t];
     if (idx >= 0) [self showTabIndex:idx];
+    [self retain];
+    autoClosing = YES;
     [self closePaneOrTab:nil];
+    autoClosing = NO;
+    [self release];
+}
+
+- (void)terminalViewRequestNextTab:(AQTTerminalView *)view
+{
+    (void)view;
+    [self selectNextTab:nil];
+}
+
+- (void)terminalViewRequestPreviousTab:(AQTTerminalView *)view
+{
+    (void)view;
+    [self selectPreviousTab:nil];
+}
+
+- (void)terminalViewRequestNextPane:(AQTTerminalView *)view
+{
+    (void)view;
+    [self focusNextPane:nil];
+}
+
+- (void)terminalViewRequestPreviousPane:(AQTTerminalView *)view
+{
+    (void)view;
+    [self focusPreviousPane:nil];
+}
+
+- (void)terminalViewDidProduceOutput:(AQTTerminalView *)view
+{
+    AQTTab *t = [self tabForView:view];
+    if (!t) return;
+    if (t == [self currentTab]) {
+        if ([t hasActivity]) [t setHasActivity:NO];
+        return;
+    }
+    if (![t hasActivity]) {
+        [t setHasActivity:YES];
+        [self updateTabBar];
+    }
 }
 
 - (AQTTerminalView *)paneAtScreenPoint:(NSPoint)p
@@ -763,6 +830,15 @@
 {
     (void)t;
     [self updateBusyState];
+    [self refreshAllTitles];
+}
+
+- (void)refreshAllTitles
+{
+    NSEnumerator *e = [tabs objectEnumerator];
+    AQTTab *tab;
+    while ((tab = [e nextObject])) [tab refreshTitle];
+    [self updateTabBar];
 }
 
 - (void)updateBusyState
@@ -776,12 +852,14 @@
 - (BOOL)windowShouldClose:(NSWindow *)sender
 {
     id delegate = [NSApp delegate];
+    if (autoClosing) return YES;
     if ([delegate respondsToSelector:@selector(isQuitting)] &&
         [(AQTAppDelegate *)delegate isQuitting])
         return YES;
     if (closeConfirmed) return YES;
     if (closeSheetVisible) return NO;
-    if (![self hasBusyProcess]) return YES;
+    if (![[NSUserDefaults standardUserDefaults] boolForKey:@"AQTConfirmWindowClose"])
+        return YES;
     {
         NSAlert *a = [[[NSAlert alloc] init] autorelease];
         [a setMessageText:@"Close window?"];
@@ -805,8 +883,64 @@
     closeSheetVisible = NO;
     if (code == NSAlertFirstButtonReturn) {
         closeConfirmed = YES;
-        [[self window] performClose:nil];
+        [self performSelector:@selector(finishWindowClose)
+                   withObject:nil afterDelay:0.0];
     }
+}
+
+- (void)finishWindowClose
+{
+    [[self window] close];
+}
+
+- (void)closeTabWithConfirmation:(int)idx
+{
+    if (idx < 0 || idx >= (int)[tabs count]) return;
+    if ([tabs count] <= 1) {
+        [self closeTabIndex:idx];
+        return;
+    }
+    if (autoClosing ||
+        ![[NSUserDefaults standardUserDefaults] boolForKey:@"AQTConfirmTabClose"]) {
+        [self closeTabIndex:idx];
+        return;
+    }
+    if (tabCloseSheetVisible) return;
+    pendingTabIndex = idx;
+    tabCloseSheetVisible = YES;
+    {
+        NSAlert *a = [[[NSAlert alloc] init] autorelease];
+        [a setMessageText:@"Close tab?"];
+        [a setInformativeText:
+            @"All processes in this tab will be terminated."];
+        [a addButtonWithTitle:@"Terminate"];
+        [a addButtonWithTitle:@"Cancel"];
+        [NSApp activateIgnoringOtherApps:YES];
+        [a beginSheetModalForWindow:[self window] modalDelegate:self
+            didEndSelector:@selector(tabCloseSheetDidEnd:returnCode:contextInfo:)
+            contextInfo:NULL];
+    }
+}
+
+- (void)tabCloseSheetDidEnd:(NSAlert *)a returnCode:(int)code
+                contextInfo:(void *)ctx
+{
+    (void)a; (void)ctx;
+    tabCloseSheetVisible = NO;
+    if (code == NSAlertFirstButtonReturn) {
+        [self performSelector:@selector(closePendingTab)
+                   withObject:nil afterDelay:0.0];
+    } else {
+        pendingTabIndex = -1;
+    }
+}
+
+- (void)closePendingTab
+{
+    int idx = pendingTabIndex;
+    pendingTabIndex = -1;
+    if (idx >= 0 && idx < (int)[tabs count])
+        [self closeTabIndex:idx];
 }
 
 - (void)windowWillClose:(NSNotification *)n

@@ -8,6 +8,7 @@
     NSString *title;
     NSView *rootView;
     AQTTerminalView *activePane;
+    BOOL hasActivity;
 }
 - (id)initWithRoot:(NSView *)root pane:(AQTTerminalView *)pane
              title:(NSString *)t;
@@ -17,6 +18,8 @@
 - (void)setRootView:(NSView *)v;
 - (AQTTerminalView *)activePane;
 - (void)setActivePane:(AQTTerminalView *)v;
+- (BOOL)hasActivity;
+- (void)setHasActivity:(BOOL)b;
 - (void)refreshTitle;
 @end
 
@@ -34,6 +37,9 @@
     BOOL busyState;
     BOOL closeConfirmed;
     BOOL closeSheetVisible;
+    BOOL autoClosing;
+    int pendingTabIndex;
+    BOOL tabCloseSheetVisible;
 }
 - (id)init;
 - (AQTTerminalView *)activePane;
