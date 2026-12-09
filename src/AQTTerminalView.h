@@ -39,9 +39,12 @@
     float lineSpacing;
     float letterSpacing;
     NSScroller *scroller;
+    float scrollerValue, scrollerProp;
+    BOOL scrollerValid;
     BOOL dropHighlight;
     BOOL paneDragging;
     BOOL cursorOutside;
+    int lastCursorRow, lastCursorCol;
     double fastDrawUntil;
 }
 - (id)initWithFrame:(NSRect)frame session:(AQTSession *)s

@@ -54,6 +54,9 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
 - (float)topInset;
 - (float)scrollbarWidth;
 - (void)updateScroller;
+- (NSRect)rowRect:(int)row;
+- (int)markDirtyRows;
+- (void)markCursorRow;
 - (void)scrollerChanged:(NSScroller *)s;
 - (BOOL)pointInHeader:(NSPoint)p;
 - (void)updateTrackingRect;
@@ -95,6 +98,7 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
     dropHighlight = NO;
     paneDragging = NO;
     cursorOutside = NO;
+    lastCursorRow = lastCursorCol = -1;
     [self setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
     [self registerForDraggedTypes:[NSArray arrayWithObject:NSFilenamesPboardType]];
     [self rebuildFonts];
@@ -298,18 +302,67 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
 {
     int maxOff = [self maxScrollOffset];
     int count = session ? [session screen]->count : 0;
-    float prop = 1.0f;
+    float v = 0.0f, prop = 1.0f;
     if (!scroller) return;
-    [scroller setEnabled:YES];
     if (maxOff > 0 && count > 0) {
         prop = (float)rows / (float)count;
         if (prop > 1.0f) prop = 1.0f;
         if (prop < 0.05f) prop = 0.05f;
-        [scroller setFloatValue:(float)scrollOffset / (float)maxOff
-                  knobProportion:prop];
-    } else {
-        [scroller setFloatValue:0.0f knobProportion:1.0f];
+        v = (float)scrollOffset / (float)maxOff;
     }
+    if (!scrollerValid || v != scrollerValue || prop != scrollerProp) {
+        scrollerValue = v;
+        scrollerProp = prop;
+        scrollerValid = YES;
+        [scroller setFloatValue:v knobProportion:prop];
+    }
+}
+
+- (NSRect)rowRect:(int)row
+{
+    NSRect b = [self bounds];
+    float y = NSHeight(b) - 4.0f - [self topInset]
+              - (float)(row + 1) * cellH;
+    return NSMakeRect(0.0f, y, NSWidth(b), cellH);
+}
+
+- (void)markCursorRow
+{
+    AQTScreen *s;
+    if (!session || scrollOffset != 0) return;
+    s = [session screen];
+    if (s->cursorRow >= 0 && s->cursorRow < rows)
+        [self setNeedsDisplayInRect:[self rowRect:s->cursorRow]];
+}
+
+- (int)markDirtyRows
+{
+    AQTScreen *s;
+    int r;
+    BOOL any = NO;
+    if (!session) return 0;
+    s = [session screen];
+    if (scrollOffset != 0 || s->appended != lastAppended) {
+        [self setNeedsDisplay:YES];
+        return 2;
+    }
+    if (lastCursorRow >= 0 && lastCursorRow < rows &&
+        lastCursorRow != s->cursorRow) {
+        [self setNeedsDisplayInRect:[self rowRect:lastCursorRow]];
+        any = YES;
+    }
+    for (r = 0; r < rows; r++) {
+        AQTLine *line = aqt_screen_visible_line(s, 0, r);
+        if (line && line->dirty) {
+            [self setNeedsDisplayInRect:[self rowRect:r]];
+            any = YES;
+        }
+    }
+    if (s->cursorRow >= 0 && s->cursorRow < rows) {
+        [self setNeedsDisplayInRect:[self rowRect:s->cursorRow]];
+        any = YES;
+    }
+    return any ? 1 : 0;
 }
 
 - (void)scrollerChanged:(NSScroller *)s
@@ -410,7 +463,8 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
     }
     if (pendingDraw) {
         pendingDraw = NO;
-        [self setNeedsDisplay:YES];
+        [self markDirtyRows];
+        [self displayIfNeeded];
     }
 }
 
@@ -422,7 +476,7 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
     vt = session ? [session vtPtr] : NULL;
     if (!vt || !vt->cursorVisible) return;
     caretOn = !caretOn;
-    [self setNeedsDisplay:YES];
+    [self markCursorRow];
 }
 
 - (void)setTheme:(AQTTheme *)t
@@ -482,15 +536,16 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
 {
     (void)s;
     if (fastDrawUntil > CFAbsoluteTimeGetCurrent()) {
-        pendingDraw = NO;
-        [self setNeedsDisplay:YES];
-        [self displayIfNeeded];
+        int changed = [self markDirtyRows];
+        if (changed == 1) {
+            pendingDraw = NO;
+            [self displayIfNeeded];
+        } else {
+            pendingDraw = (changed == 2);
+        }
     } else {
         pendingDraw = YES;
     }
-    if ([self window])
-        [[self window] setAcceptsMouseMovedEvents:YES];
-    [self updateScroller];
 }
 
 - (void)sessionDidProduceOutput:(AQTSession *)s
@@ -515,6 +570,7 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
 
 - (BOOL)acceptsFirstResponder { return YES; }
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
+- (BOOL)isOpaque { return YES; }
 
 - (BOOL)becomeFirstResponder
 {
@@ -893,6 +949,7 @@ static NSString *string_for_cell(AQTCell *c)
     NSRect bounds = [self bounds];
     float pad = 4.0f, width = NSWidth(bounds), height = NSHeight(bounds);
     float inset = [self topInset];
+    BOOL full = NSContainsRect(dirty, bounds);
     int row, maxOff;
     if (!session) {
         [[NSColor blackColor] set];
@@ -910,9 +967,11 @@ static NSString *string_for_cell(AQTCell *c)
     if (scrollOffset < 0) scrollOffset = 0;
 
     [[theme background] set];
-    NSRectFill(bounds);
+    NSRectFill(full ? bounds : dirty);
 
-    if (inset > 0.0f) {
+    if (inset > 0.0f &&
+        (full || NSIntersectsRect(NSMakeRect(0, height - inset, width, inset),
+                                  dirty))) {
         NSRect hr = NSMakeRect(0, height - inset, width, inset);
         [[[theme foreground] colorWithAlphaComponent:0.06f] set];
         NSRectFillUsingOperation(hr, NSCompositeSourceOver);
@@ -943,6 +1002,8 @@ static NSString *string_for_cell(AQTCell *c)
         float y = height - pad - inset - (float)(row + 1) * cellH;
         int c, selS = 0, selE = -1;
         BOOL selLine;
+        if (!full && !NSIntersectsRect(NSMakeRect(0, y, width, cellH), dirty))
+            continue;
         if (!line || !line->cells) continue;
         selLine = [self selectionRangeForSeq:line->seq start:&selS end:&selE];
 
@@ -1103,6 +1164,10 @@ static NSString *string_for_cell(AQTCell *c)
 
     [self updateScroller];
     aqt_screen_mark_clean(s);
+    if (scrollOffset == 0) {
+        lastCursorRow = s->cursorRow;
+        lastCursorCol = s->cursorCol;
+    }
 }
 
 - (BOOL)cellForPoint:(NSPoint)p row:(int *)row col:(int *)col

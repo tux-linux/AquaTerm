@@ -65,14 +65,27 @@ writes to the PTY master.
 
 ### Renderer
 
-`AQTTerminalView` is a custom `NSView`, not an `NSTextView`. At 30 Hz the draw
-timer checks a `pendingDraw` flag and calls `setNeedsDisplay:`. For 0.4 s after
-a key event, echoed output is drawn synchronously with `displayIfNeeded`
-instead of waiting for the timer, and the key path skips a redundant full
-redraw when the view is already at the bottom. This keeps the key-event queue
-from falling behind during fast typing on G4 hardware.
+`AQTTerminalView` is a custom opaque `NSView`, not an `NSTextView`. At 30 Hz
+the draw timer checks a `pendingDraw` flag and displays the accumulated dirty
+region. `sessionDidUpdate:` never talks to the WindowServer; it marks only the
+rows whose line is dirty plus the old/new cursor rows. Scrollback appends and
+scroll-offset changes still require a full redraw. This avoids a
+`setAcceptsMouseMovedEvents:` round trip for every PTY read, which was the main
+source of CPU use during command output.
 
-`drawRect:` walks each visible row and:
+For 0.4 s after a key event, small dirty regions are drawn synchronously with
+`displayIfNeeded` instead of waiting for the timer. Large redraws (a full-screen
+TUI refresh or a scrollback append) stay on the 30 Hz path so a burst of output
+does not cause one synchronous window flush per read. The key path also skips a
+redundant full redraw when the view is already at the bottom. This keeps the
+key-event queue from falling behind during fast typing on G4 hardware.
+
+The scrollbar is updated only when its value or knob proportion changes, and
+the caret blink timer invalidates only the cursor row. Previously both ran for
+every output update and forced unnecessary scroller/window drawing.
+
+`drawRect:` clips to the dirty rectangle, skips rows outside it, and walks each
+visible row and:
 
 1. batches adjacent cells with the same background color into one
    `NSRectFill`;
@@ -285,6 +298,10 @@ normal double-clickable `.app`.
     the drag-source pane); every keystroke must echo immediately.
   - Cmd+D twice gives three equal columns; Cmd+D again gives four equal
     columns. Cmd+W in a 3+-pane split re-equalizes the remaining panes.
+  - Run `jot 50000` in one pane: the app must stay responsive, repaint the
+    incoming lines, and return to a low idle CPU after the command. Type and
+    move the cursor in `nvim`; only dirty rows and the cursor row should
+    repaint, with no full-window background flash.
   - In `nvim` or `vim` with `:set mouse=a`, click to position the cursor,
     select with the mouse, and scroll. Check `:set mouse?` reports `mouse=a`.
     On the nvim 0.12 build tested here, `nvim -u file` resets `mouse` during
