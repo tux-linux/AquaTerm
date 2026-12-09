@@ -2,6 +2,7 @@
 #import "AQTSession.h"
 #import "AQTTheme.h"
 #import <math.h>
+#import <stdlib.h>
 
 static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
 {
@@ -483,6 +484,7 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
     if (fastDrawUntil > CFAbsoluteTimeGetCurrent()) {
         pendingDraw = NO;
         [self setNeedsDisplay:YES];
+        [self displayIfNeeded];
     } else {
         pendingDraw = YES;
     }
@@ -640,19 +642,29 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
 {
     NSString *s;
     NSMutableString *norm;
-    unsigned int i, len;
+    unichar *buf;
+    unsigned int i, j, len;
     AQTVT *vt;
     (void)sender;
     s = [[NSPasteboard generalPasteboard] stringForType:NSStringPboardType];
     if (!s) return;
-    norm = [NSMutableString stringWithCapacity:[s length]];
     len = [s length];
+    buf = (unichar *)malloc(((size_t)len + 1) * sizeof(unichar));
+    if (!buf) return;
+    j = 0;
     for (i = 0; i < len; i++) {
         unichar c = [s characterAtIndex:i];
-        if (c == '\r') continue;
-        if (c == '\n') [norm appendString:@"\r"];
-        else [norm appendFormat:@"%C", c];
+        if (c == '\r') {
+            buf[j++] = '\r';
+            if (i + 1 < len && [s characterAtIndex:(i + 1)] == '\n') i++;
+        } else if (c == '\n') {
+            buf[j++] = '\r';
+        } else {
+            buf[j++] = c;
+        }
     }
+    norm = [NSMutableString stringWithCharacters:buf length:j];
+    free(buf);
     vt = [session vtPtr];
     if (vt->bracketedPaste) [session writeString:@"\033[200~"];
     [session writeString:norm];
@@ -1091,7 +1103,6 @@ static NSString *string_for_cell(AQTCell *c)
 
     [self updateScroller];
     aqt_screen_mark_clean(s);
-
 }
 
 - (BOOL)cellForPoint:(NSPoint)p row:(int *)row col:(int *)col
@@ -1474,7 +1485,7 @@ static NSString *string_for_cell(AQTCell *c)
     if (!session) return;
     fastDrawUntil = CFAbsoluteTimeGetCurrent() + 0.4;
     vt = [session vtPtr];
-    [self scrollToLine:0];
+    if (scrollOffset != 0) [self scrollToLine:0];
 
     if ((flags & NSCommandKeyMask) && (flags & NSAlternateKeyMask) &&
         !(flags & NSControlKeyMask)) {
