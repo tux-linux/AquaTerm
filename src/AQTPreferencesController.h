@@ -13,6 +13,7 @@
     NSButton *oscCheck;
     NSButton *windowCloseCheck;
     NSButton *tabCloseCheck;
+    NSButton *applyButton;
 }
 - (void)applySettings:(id)sender;
 - (void)closePanel:(id)sender;

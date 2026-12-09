@@ -7,6 +7,12 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
 {
     NSFont *f = nil;
     if (name && [name length]) f = [NSFont fontWithName:name size:size];
+    if (!f && name && [name length]) {
+        f = [[NSFontManager sharedFontManager] fontWithFamily:name
+                                                      traits:0
+                                                      weight:5
+                                                        size:size];
+    }
     if (!f) f = [NSFont userFixedPitchFontOfSize:size];
     if (!f) f = [NSFont systemFontOfSize:size];
     if (bold && f) {
@@ -51,6 +57,7 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
 - (BOOL)pointInHeader:(NSPoint)p;
 - (void)updateTrackingRect;
 - (void)updateCursorForPoint:(NSPoint)p;
+- (BOOL)hasMarkedText;
 @end
 
 @implementation AQTTerminalView
@@ -1544,8 +1551,12 @@ static NSString *string_for_cell(AQTCell *c)
         if ([base length]) {
             unichar c = [base characterAtIndex:0];
             unsigned char out = 0;
-            if (c == ' ' || c == '@') out = 0;
-            else if (c >= 'a' && c <= 'z') out = (unsigned char)(c - 'a' + 1);
+            if (c == ' ' || c == '@') {
+                char nul = 0;
+                [session writeBytes:&nul length:1];
+                return;
+            }
+            if (c >= 'a' && c <= 'z') out = (unsigned char)(c - 'a' + 1);
             else if (c >= 'A' && c <= 'Z') out = (unsigned char)(c - 'A' + 1);
             else if (c == '[') out = 27;
             else if (c == '\\') out = 28;
@@ -1565,6 +1576,21 @@ static NSString *string_for_cell(AQTCell *c)
         if ([base length]) {
             [session writeString:[@"\033" stringByAppendingString:base]];
             return;
+        }
+    }
+
+    /* Fast path for plain printable ASCII.  Going through AppKit's text
+       input machinery for every keystroke adds noticeable latency on a
+       G3/G4; composed input, dead keys, and non-ASCII still use it. */
+    if (!ctrl && !alt && !(flags & NSCommandKeyMask) && ![self hasMarkedText]) {
+        NSString *chars = [e characters];
+        if ([chars length] == 1) {
+            unichar c = [chars characterAtIndex:0];
+            if (c >= 0x20 && c < 0x7F) {
+                char b = (char)c;
+                [session writeBytes:&b length:1];
+                return;
+            }
         }
     }
 

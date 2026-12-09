@@ -18,6 +18,7 @@
     BOOL alive;
     NSLock *writeLock;
     NSMutableData *pending;
+    BOOL localPending;
     id<AQTSessionDelegate> delegate;
     NSString *title;
     NSString *shellPath;

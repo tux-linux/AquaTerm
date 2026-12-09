@@ -55,7 +55,9 @@ the requested shell as a login shell (`-bash`). The parent:
 - runs a `select()` loop on a detached `NSThread`;
 - reads at most 32 KiB at a time and forwards `NSData` to the main thread with
   `performSelectorOnMainThread:`;
-- writes queued keyboard input from the main thread through the wake pipe.
+- writes keyboard input directly to the non-blocking master fd under the write
+  lock, queuing only the unsent remainder when the PTY buffer is full; the
+  reader thread drains that queue through the wake pipe.
 
 All screen mutation therefore happens on the main thread; no locks protect the
 cell grid. A single `NSLock` protects the pending-write buffer.
@@ -75,6 +77,11 @@ walks each visible row and:
 5. draws the scrollback indicator.
 
 `aqt_screen_mark_clean()` clears dirty flags after a frame.
+
+Typing has a fast path: plain printable ASCII is written straight to the PTY
+without invoking AppKit's text-input machinery. Composed input, dead keys, and
+non-ASCII still go through `NSTextInput`, so IME works normally. This removes
+most of the per-keystroke latency on G3/G4 hardware.
 
 The view owns keyboard handling (arrows, function keys, Ctrl combinations,
 Option-as-Meta), mouse reporting (X10/SGR/urxvt encodings), drag selection,
@@ -167,6 +174,12 @@ the name contains "dark") and applies `background`, `foreground`, `cursor`,
 accept `#rgb`, `#rrggbb`, or `r,g,b` (0–255). The Theme menu is built from
 `+themeNames` at launch, and the Preferences popup reloads the list each time
 it is shown. A `README.txt` is written into the folder on first access.
+
+The Preferences font popup enumerates installed font families and keeps the
+fixed-pitch ones, using the fixed-pitch trait plus an advance-width comparison
+for families such as Monaco and Courier that do not set the trait. Symbolic
+and dingbat fonts are excluded. Font and theme changes apply live; the Apply
+button also closes the window.
 
 The tab strip is a custom `NSView`. The metal background comes from
 `HIThemeDrawBackground` with `kThemeBackgroundMetal`; inactive tabs use a

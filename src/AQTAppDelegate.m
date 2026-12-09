@@ -411,8 +411,8 @@ static NSMenuItem *add_item(NSMenu *m, NSString *title, SEL action,
 {
     (void)sender;
     if (!prefs) prefs = [[AQTPreferencesController alloc] init];
-    [prefs showWindow:nil];
     [NSApp activateIgnoringOtherApps:YES];
+    [prefs showWindow:nil];
 }
 
 - (void)showAbout:(id)sender

@@ -40,7 +40,7 @@ menus, and preferences are AppKit.
 - Standard copy/paste with **Cmd+C** and **Cmd+V**.
 - Drag and drop file paths into the terminal (shell-quoted).
 - Input method (IME) marked text support.
-- Font family, size, weight, line spacing, and letter spacing controls.
+- Font family (all installed fixed-pitch fonts are detected automatically), size, weight, line spacing, and letter spacing controls.
   Size and spacing use editable combo boxes; fractional values are accepted
   and rounded to hundredths.
 - A shell that exits closes its pane, or its tab when it is the only pane.
@@ -189,10 +189,10 @@ others start from Light. A ready-to-copy sample is in
 
 ## Preferences
 
-Open with **Cmd+,**. Settings apply immediately to existing terminals:
+Open with **Cmd+,**. Changes apply immediately; the **Apply** button applies and closes the Preferences window:
 
 - Theme (including custom themes).
-- Font family and size.
+- Font family (fixed-pitch fonts installed on the system are listed automatically) and size.
 - Weight: Regular or Bold.
 - Line spacing: editable, extra pixels per row.
 - Letter spacing: editable, extra pixels per cell.

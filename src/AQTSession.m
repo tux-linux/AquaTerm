@@ -228,6 +228,7 @@ static const char *b64_decode(const char *in, int *outLen)
                 [local appendData:pending];
                 [pending setLength:0];
             }
+            localPending = [local length] > 0;
             [writeLock unlock];
             continue;
         }
@@ -248,6 +249,7 @@ static const char *b64_decode(const char *in, int *outLen)
         }
 
         if (has && FD_ISSET(masterFD, &wfds)) {
+            [writeLock lock];
             unsigned total = (unsigned)[local length];
             unsigned left = total;
             const char *p = (const char *)[local bytes];
@@ -261,6 +263,8 @@ static const char *b64_decode(const char *in, int *outLen)
                 [local replaceBytesInRange:NSMakeRange(0, total - left)
                                  withBytes:NULL
                                     length:0];
+            localPending = left > 0;
+            [writeLock unlock];
         }
     }
 
@@ -350,11 +354,20 @@ static const char *b64_decode(const char *in, int *outLen)
 
 - (void)writeBytes:(const char *)bytes length:(int)len
 {
+    ssize_t n = 0;
+    int needWake = 0;
     if (!alive || len <= 0 || !bytes) return;
     [writeLock lock];
-    [pending appendBytes:bytes length:(unsigned)len];
+    if (!localPending && masterFD >= 0) {
+        n = write(masterFD, bytes, (size_t)len);
+        if (n < 0) n = 0;
+    }
+    if (n < (ssize_t)len) {
+        [pending appendBytes:(bytes + n) length:(unsigned)(len - n)];
+        needWake = 1;
+    }
     [writeLock unlock];
-    if (wakeWrite >= 0) {
+    if (needWake && wakeWrite >= 0) {
         char c = 'x';
         write(wakeWrite, &c, 1);
     }

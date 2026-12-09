@@ -41,8 +41,10 @@
 - (void)buildUI;
 - (void)syncFromDefaults;
 - (void)addLabel:(NSString *)title frame:(NSRect)frame;
-- (void)addFont:(NSString *)name toPopup:(NSPopUpButton *)popup;
 - (void)reloadThemePopup;
+- (void)reloadFontPopup;
+- (void)applyValues;
+- (void)applyLive:(id)sender;
 @end
 
 @implementation AQTPreferencesController
@@ -79,12 +81,6 @@
     [l release];
 }
 
-- (void)addFont:(NSString *)name toPopup:(NSPopUpButton *)popup
-{
-    if ([NSFont fontWithName:name size:12.0f])
-        [popup addItemWithTitle:name];
-}
-
 - (void)reloadThemePopup
 {
     NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
@@ -100,33 +96,76 @@
         [themePopup selectItemAtIndex:0];
 }
 
+- (void)reloadFontPopup
+{
+    static NSArray *fixedFamilies = nil;
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    NSString *current = [d stringForKey:@"AQTFontName"];
+    NSMutableArray *list;
+    NSEnumerator *e;
+    NSString *family;
+    if (!fixedFamilies) {
+        NSMutableArray *found = [NSMutableArray array];
+        NSFontManager *fm = [NSFontManager sharedFontManager];
+        NSArray *families = [fm availableFontFamilies];
+        e = [families objectEnumerator];
+        while ((family = [e nextObject])) {
+            NSFont *f = [fm fontWithFamily:family traits:0 weight:5 size:12.0f];
+            BOOL fixed = NO;
+            if (!f) f = [NSFont fontWithName:family size:12.0f];
+            if (f) {
+                NSFontSymbolicTraits st = [[f fontDescriptor] symbolicTraits];
+                if ((st & NSFontFamilyClassMask) == NSFontSymbolicClass)
+                    fixed = NO;
+                else {
+                    fixed = ([fm traitsOfFont:f] & NSFixedPitchFontMask) != 0;
+                    if (!fixed) {
+                        NSDictionary *a = [NSDictionary dictionaryWithObject:f
+                            forKey:NSFontAttributeName];
+                        float wi = [@"i" sizeWithAttributes:a].width;
+                        float wm = [@"M" sizeWithAttributes:a].width;
+                        float w0 = [@"0" sizeWithAttributes:a].width;
+                        if (fabs(wi - wm) < 0.01f && fabs(wm - w0) < 0.01f)
+                            fixed = YES;
+                    }
+                }
+            }
+            if (fixed) [found addObject:family];
+        }
+        [found sortUsingSelector:@selector(caseInsensitiveCompare:)];
+        fixedFamilies = [[NSArray alloc] initWithArray:found];
+    }
+    list = [NSMutableArray arrayWithArray:fixedFamilies];
+    if (![list containsObject:@"Monaco"]) [list insertObject:@"Monaco" atIndex:0];
+    if (current && ![list containsObject:current]) [list insertObject:current atIndex:0];
+    [fontPopup removeAllItems];
+    e = [list objectEnumerator];
+    while ((family = [e nextObject])) [fontPopup addItemWithTitle:family];
+    if (current && [fontPopup indexOfItemWithTitle:current] >= 0)
+        [fontPopup selectItemWithTitle:current];
+    else if ([fontPopup numberOfItems] > 0)
+        [fontPopup selectItemAtIndex:0];
+}
+
 - (void)buildUI
 {
     NSView *cv = [[self window] contentView];
     NSButton *note;
-    NSButton *apply, *close;
+    NSButton *close;
 
     [self addLabel:@"Theme:" frame:NSMakeRect(20, 413, 88, 26)];
     themePopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(118, 413, 320, 26)
                                             pullsDown:NO];
     [themePopup setTarget:self];
-    [themePopup setAction:@selector(applySettings:)];
+    [themePopup setAction:@selector(applyLive:)];
     [cv addSubview:themePopup];
     [themePopup release];
 
     [self addLabel:@"Font:" frame:NSMakeRect(20, 379, 88, 26)];
     fontPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(118, 379, 210, 26)
                                            pullsDown:NO];
-    [self addFont:@"Monaco" toPopup:fontPopup];
-    [self addFont:@"Courier New" toPopup:fontPopup];
-    [self addFont:@"Courier" toPopup:fontPopup];
-    [self addFont:@"Andale Mono" toPopup:fontPopup];
-    [self addFont:@"Lucida Console" toPopup:fontPopup];
-    [self addFont:@"Menlo" toPopup:fontPopup];
-    if ([fontPopup numberOfItems] == 0)
-        [fontPopup addItemWithTitle:@"Monaco"];
     [fontPopup setTarget:self];
-    [fontPopup setAction:@selector(applySettings:)];
+    [fontPopup setAction:@selector(applyLive:)];
     [cv addSubview:fontPopup];
     [fontPopup release];
 
@@ -142,7 +181,7 @@
     [sizeCombo setCompletes:NO];
     [sizeCombo setDelegate:self];
     [sizeCombo setTarget:self];
-    [sizeCombo setAction:@selector(applySettings:)];
+    [sizeCombo setAction:@selector(applyLive:)];
     [cv addSubview:sizeCombo];
     [sizeCombo release];
 
@@ -152,7 +191,7 @@
     [weightPopup addItemWithTitle:@"Regular"];
     [weightPopup addItemWithTitle:@"Bold"];
     [weightPopup setTarget:self];
-    [weightPopup setAction:@selector(applySettings:)];
+    [weightPopup setAction:@selector(applyLive:)];
     [cv addSubview:weightPopup];
     [weightPopup release];
 
@@ -169,7 +208,7 @@
     [lineCombo setDelegate:self];
     [lineCombo setToolTip:@"Extra pixels per row; -1 tightens the default."];
     [lineCombo setTarget:self];
-    [lineCombo setAction:@selector(applySettings:)];
+    [lineCombo setAction:@selector(applyLive:)];
     [cv addSubview:lineCombo];
     [lineCombo release];
 
@@ -185,7 +224,7 @@
     [letterCombo setDelegate:self];
     [letterCombo setToolTip:@"Extra pixels between cells."];
     [letterCombo setTarget:self];
-    [letterCombo setAction:@selector(applySettings:)];
+    [letterCombo setAction:@selector(applyLive:)];
     [cv addSubview:letterCombo];
     [letterCombo release];
 
@@ -235,21 +274,22 @@
     note = [[NSButton alloc] initWithFrame:NSMakeRect(20, 45, 418, 20)];
     [note setButtonType:NSMomentaryPushButton];
     [note setBordered:NO];
-    [note setTitle:@"Changes apply immediately. Restart to pick up edited theme files."];
+    [note setTitle:@"Changes apply immediately. Apply closes; restart for theme edits."];
     [note setFont:[NSFont systemFontOfSize:10.0f]];
     [note setEnabled:NO];
     [cv addSubview:note];
     [note release];
 
-    apply = [[NSButton alloc] initWithFrame:NSMakeRect(238, 11, 100, 30)];
-    [apply setTitle:@"Apply"];
-    [apply setBezelStyle:NSRoundedBezelStyle];
-    [apply setFont:[NSFont systemFontOfSize:13.0f]];
-    [apply setKeyEquivalent:@"\r"];
-    [apply setTarget:self];
-    [apply setAction:@selector(applySettings:)];
-    [cv addSubview:apply];
-    [apply release];
+    applyButton = [[NSButton alloc] initWithFrame:NSMakeRect(238, 11, 100, 30)];
+    [applyButton setTitle:@"Apply"];
+    [applyButton setBezelStyle:NSRoundedBezelStyle];
+    [applyButton setFont:[NSFont systemFontOfSize:13.0f]];
+    [applyButton setKeyEquivalent:@"\r"];
+    [applyButton setTarget:self];
+    [applyButton setAction:@selector(applySettings:)];
+    [cv addSubview:applyButton];
+    [[self window] setDefaultButtonCell:[applyButton cell]];
+    [applyButton release];
 
     close = [[NSButton alloc] initWithFrame:NSMakeRect(344, 11, 100, 30)];
     [close setTitle:@"Close"];
@@ -269,6 +309,7 @@
     float fs = [d floatForKey:@"AQTFontSize"];
 
     [self reloadThemePopup];
+    [self reloadFontPopup];
     if (fn && [fontPopup indexOfItemWithTitle:fn] >= 0)
         [fontPopup selectItemWithTitle:fn];
     if (fs < 6.0f) fs = 11.0f;
@@ -294,16 +335,29 @@
     [self syncFromDefaults];
     [super showWindow:sender];
     [[self window] makeKeyAndOrderFront:sender];
+    [[self window] makeFirstResponder:applyButton];
 }
 
 - (void)applySettings:(id)sender
+{
+    (void)sender;
+    [self applyValues];
+    [[self window] orderOut:self];
+}
+
+- (void)applyLive:(id)sender
+{
+    (void)sender;
+    [self applyValues];
+}
+
+- (void)applyValues
 {
     NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
     int sb = [[scrollField stringValue] intValue];
     float size = [[sizeCombo stringValue] floatValue];
     float line = [[lineCombo stringValue] floatValue];
     float letter = [[letterCombo stringValue] floatValue];
-    (void)sender;
     if (sb < 100) sb = 5000;
     if (size < 6.0f) size = 11.0f;
     if (size > 72.0f) size = 72.0f;
@@ -349,7 +403,7 @@
     id obj = [n object];
     if (obj == sizeCombo || obj == lineCombo || obj == letterCombo ||
         obj == shellField || obj == scrollField)
-        [self applySettings:nil];
+        [self applyValues];
 }
 
 @end
