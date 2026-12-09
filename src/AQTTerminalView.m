@@ -49,6 +49,8 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
 - (void)updateScroller;
 - (void)scrollerChanged:(NSScroller *)s;
 - (BOOL)pointInHeader:(NSPoint)p;
+- (void)updateTrackingRect;
+- (void)updateCursorForPoint:(NSPoint)p;
 @end
 
 @implementation AQTTerminalView
@@ -84,6 +86,7 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
     markedText = nil;
     dropHighlight = NO;
     paneDragging = NO;
+    cursorOutside = NO;
     [self setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
     [self registerForDraggedTypes:[NSArray arrayWithObject:NSFilenamesPboardType]];
     [self rebuildFonts];
@@ -124,7 +127,74 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
     [self updateGridSize];
     if (session) [session resizeCols:cols rows:rows];
     [self updateScroller];
+    if ([self window]) [[self window] invalidateCursorRectsForView:self];
     [self setNeedsDisplay:YES];
+}
+
+- (void)resetCursorRects
+{
+    NSRect b = [self bounds];
+    float inset = [self topInset];
+    float sbw = [self scrollbarWidth];
+    [super resetCursorRects];
+    [self addCursorRect:NSMakeRect(0, 0, NSWidth(b) - sbw, NSHeight(b) - inset)
+                 cursor:[NSCursor IBeamCursor]];
+    [self addCursorRect:NSMakeRect(NSWidth(b) - sbw, 0, sbw, NSHeight(b) - inset)
+                 cursor:[NSCursor arrowCursor]];
+    if (inset > 0.0f) {
+        [self addCursorRect:NSMakeRect(0, NSHeight(b) - inset,
+                                       NSWidth(b), inset)
+                     cursor:[NSCursor openHandCursor]];
+    }
+}
+
+- (void)updateCursorNow
+{
+    NSWindow *w = [self window];
+    NSPoint screen, win, p;
+    NSRect b = [self bounds];
+    if (!w || ![w isKeyWindow]) return;
+    [w invalidateCursorRectsForView:self];
+    screen = [NSEvent mouseLocation];
+    win = [w convertScreenToBase:screen];
+    p = [self convertPoint:win fromView:nil];
+    if (!NSPointInRect(p, b)) return;
+    [self updateCursorForPoint:p];
+}
+
+- (void)updateCursorForPoint:(NSPoint)p
+{
+    NSRect b = [self bounds];
+    if ([self pointInHeader:p]) {
+        [[NSCursor openHandCursor] set];
+    } else if (p.x < NSWidth(b) - [self scrollbarWidth]) {
+        [[NSCursor IBeamCursor] set];
+    } else {
+        [[NSCursor arrowCursor] set];
+    }
+}
+
+- (void)updateTrackingRect
+{
+    if (![self window]) return;
+    if (hasTracking) {
+        [self removeTrackingRect:trackingTag];
+        hasTracking = NO;
+    }
+    trackingTag = [self addTrackingRect:[self bounds]
+                                 owner:self userData:NULL assumeInside:NO];
+    hasTracking = YES;
+}
+
+- (void)mouseEntered:(NSEvent *)e
+{
+    (void)e;
+}
+
+- (void)mouseExited:(NSEvent *)e
+{
+    (void)e;
+    [[NSCursor arrowCursor] set];
 }
 
 - (void)viewDidMoveToSuperview
@@ -211,6 +281,8 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
 {
     [super setFrameSize:newSize];
     [self updateGridSize];
+    [self updateTrackingRect];
+    if ([self window]) [[self window] invalidateCursorRectsForView:self];
     [self setNeedsDisplay:YES];
 }
 
@@ -293,11 +365,10 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
     [super viewDidMoveToWindow];
     if ([self window]) {
         [self startTimers];
-        if (!hasTracking) {
-            trackingTag = [self addTrackingRect:[self bounds]
-                                         owner:self userData:NULL assumeInside:NO];
-            hasTracking = YES;
-        }
+        [self updateTrackingRect];
+        [[self window] setAcceptsMouseMovedEvents:YES];
+        [self performSelector:@selector(updateCursorNow)
+                   withObject:nil afterDelay:0.2];
     }
 }
 
@@ -316,6 +387,19 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
 - (void)drawTick:(NSTimer *)t
 {
     (void)t;
+    if ([[self window] isKeyWindow]) {
+        NSPoint m = [NSEvent mouseLocation];
+        BOOL outside = !NSPointInRect(m, [[self window] frame]);
+        if (outside && !cursorOutside) {
+            [[NSCursor arrowCursor] set];
+            cursorOutside = YES;
+        } else if (!outside && cursorOutside) {
+            cursorOutside = NO;
+            [self updateCursorNow];
+        }
+    } else {
+        cursorOutside = NO;
+    }
     if (pendingDraw) {
         pendingDraw = NO;
         [self setNeedsDisplay:YES];
@@ -370,7 +454,7 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
     if (!fn) fn = @"Monaco";
     if (bold != fontWeightBold || ls != lineSpacing || lsp != letterSpacing ||
         ![[font familyName] isEqualToString:fn] ||
-        fabs([font pointSize] - fs) > 0.1f) {
+        fabs([font pointSize] - fs) > 0.01f) {
         fontWeightBold = bold;
         lineSpacing = ls;
         letterSpacing = lsp;
@@ -388,10 +472,10 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
 
 - (void)sessionDidUpdate:(AQTSession *)s
 {
-    AQTVT *vt = [s vtPtr];
+    (void)s;
     pendingDraw = YES;
     if ([self window])
-        [[self window] setAcceptsMouseMovedEvents:(vt->mouseMode >= 3)];
+        [[self window] setAcceptsMouseMovedEvents:YES];
     [self updateScroller];
 }
 
@@ -1257,9 +1341,8 @@ static NSString *string_for_cell(AQTCell *c)
 {
     AQTVT *vt = [session vtPtr];
     int row, col;
-    NSPoint p;
+    NSPoint p = [self convertPoint:[e locationInWindow] fromView:nil];
     if (vt->mouseMode != 4 || scrollOffset != 0) return;
-    p = [self convertPoint:[e locationInWindow] fromView:nil];
     [self cellForPoint:p row:&row col:&col];
     [self sendMouse:3 row:row col:col press:YES motion:YES];
 }

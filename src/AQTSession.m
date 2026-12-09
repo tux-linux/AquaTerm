@@ -377,6 +377,16 @@ static const char *b64_decode(const char *in, int *outLen)
 - (int)rows { return rows; }
 - (pid_t)childPID { return childPID; }
 - (BOOL)isAlive { return alive; }
+- (BOOL)isBusy
+{
+    pid_t fg, sh;
+    if (!alive || masterFD < 0) return NO;
+    fg = tcgetpgrp(masterFD);
+    if (fg <= 0) return NO;
+    sh = getpgid(childPID);
+    if (sh <= 0) sh = childPID;
+    return fg != sh;
+}
 - (void)setDelegate:(id<AQTSessionDelegate>)d { delegate = d; }
 
 - (void)dealloc

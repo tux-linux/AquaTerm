@@ -86,6 +86,12 @@ A native graphite `NSScroller` is a subview on the right; the grid width
 reserves its width, and the scroller's knob proportion tracks
 `rows / scrollback line count`.
 
+`resetCursorRects` installs an I-beam over terminal content, an open hand over
+the pane header, and an arrow over the scroller. `mouseEntered:` and
+`mouseMoved:` set the cursor from the event point, and the 30 Hz draw timer
+checks whether the pointer has left the window and restores the arrow. This
+handles launch-time hover, the menu bar, and moving back in from outside.
+
 Mouse reporting sends raw bytes for X10 encoding (not `%c`/`stringWithFormat`,
 which would UTF-8-expand high coordinates) and SGR/urxvt strings for those
 encodings. The view accepts the first mouse click and enables mouse-moved
@@ -95,11 +101,24 @@ events for button-drag/any-motion modes.
 
 `AQTWindowController` owns a tab bar and a container. Each `AQTTab` holds a
 root view and the active pane. The tab bar hides itself when there is only one
-tab; the container then occupies the full content area. Splitting wraps the
-active terminal in an `AQTSplitView` with the old pane and a new session.
-Closing a pane promotes its sibling; closing the last pane closes the tab; a
-shell that exits closes its pane/tab through
-`terminalViewDidExit:`. Splits can nest arbitrarily.
+tab; the container then occupies the full content area.
+
+`AQTSession -isBusy` compares `tcgetpgrp(masterFD)` with the login shell's
+process group (`getpgid(childPID)`). It is true only for a foreground
+subprocess, not an idle shell. `AQTWindowController` polls every 0.6 s and
+shows a small red `AQTBusyDotView` over the window close button. The badge
+returns nil from `hitTest:` so the close button remains clickable.
+`applicationShouldTerminate:` checks all windows' busy state and shows an
+Aqua Cancel/Quit alert before terminating.
+
+Splitting is orientation-aware. If the active pane is already in a split with
+the same orientation, the new pane is added to that split and
+`equalizeSplitView:` makes every pane equal (2, 3, 4, … equal columns/rows).
+If the orientation differs, the active pane is wrapped in a new nested split
+with two equal panes. Closing a pane in a split with more than two panes
+removes it and re-equalizes the remaining panes; closing one of two panes
+promotes the sibling. Closing the last pane closes the tab; a shell that exits
+closes its pane/tab through `terminalViewDidExit:`.
 
 Pane rearrangement is a session swap: dragging a pane header onto another
 pane in the same tab swaps the two `AQTSession` objects between the
@@ -107,9 +126,11 @@ pane in the same tab swaps the two `AQTSession` objects between the
 updates the tab title/focus. This avoids reparenting the view tree and keeps
 nested layouts intact. A blue 2 px border highlights the drop target.
 
-The tab bar is a custom `NSView` that draws Aqua-style rounded tabs, close
-buttons, and a `+` button. It uses `NSTrackingRect` instead of
-`NSTrackingArea` (10.5+).
+The tab bar is a custom `NSView`. It uses the real Tiger metal texture via
+`HIThemeDrawBackground` with `kThemeBackgroundMetal`, then draws rounded Aqua
+tabs, a grayer 8 px bottom fade on inactive tabs, close buttons, and a `+`
+button. It uses `NSTrackingRect` instead of `NSTrackingArea` (10.5+). The
+window itself uses the standard gray Aqua title bar.
 
 ### Themes
 
@@ -126,9 +147,10 @@ accept `#rgb`, `#rrggbb`, or `r,g,b` (0–255). The Theme menu is built from
 `+themeNames` at launch, and the Preferences popup reloads the list each time
 it is shown. A `README.txt` is written into the folder on first access.
 
-The tab strip is a custom `NSView` with a tiled brushed-metal `NSImage`
-pattern, top-rounded Aqua tab paths, vertical gradients, close buttons, and a
-`+` button. The window itself uses the standard Aqua title bar.
+The tab strip is a custom `NSView`. The metal background comes from
+`HIThemeDrawBackground` with `kThemeBackgroundMetal`; inactive tabs use a
+grayer 8 px bottom fade so they dissolve into the metal. The window itself
+uses the standard Aqua title bar.
 
 ## Tiger / gcc 4.0 compatibility notes
 
@@ -161,6 +183,9 @@ These are real issues encountered while building on 10.4.11:
   This is why the app menu item and submenu titles are empty strings; the
   system substitutes the application name in bold.
 - `forkpty()` is in libc on Tiger; there is no `-lutil` to link.
+- The authentic brushed-metal texture is available through Carbon's
+  `HIThemeDrawBackground` with `kThemeBackgroundMetal`; link `-framework
+  Carbon`. This is more accurate than a hand-drawn pattern.
 - `NSRectFill()` uses the copy compositing operation, so an `NSColor` with
   alpha will punch a transparent hole rather than blend. Use
   `NSRectFillUsingOperation(rect, NSCompositeSourceOver)` for translucent
@@ -178,7 +203,7 @@ These are real issues encountered while building on 10.4.11:
 gcc -O2 -g -Wall -Wno-unused-parameter -fno-strict-aliasing \
     -Isrc -isysroot /Developer/SDKs/MacOSX10.4u.sdk \
     -mmacosx-version-min=10.4 \
-    -framework Cocoa \
+    -framework Cocoa -framework Carbon \
     -o build/AquaTerm.app/Contents/MacOS/AquaTerm ...
 ```
 
@@ -206,12 +231,20 @@ normal double-clickable `.app`.
     new shell closes the tab again.
   - Drag a split divider to resize. Drag a pane header onto the other pane to
     swap their sessions.
+  - Cmd+D twice gives three equal columns; Cmd+D again gives four equal
+    columns. Cmd+W in a 3+-pane split re-equalizes the remaining panes.
   - In `nvim` or `vim` with `:set mouse=a`, click to position the cursor,
-    select with the mouse, and scroll. A quick raw test is:
+    select with the mouse, and scroll. Check `:set mouse?` reports `mouse=a`.
+    On the nvim 0.12 build tested here, `nvim -u file` resets `mouse` during
+    startup; a normal `init.vim` with `set mouse=a` keeps it enabled. A quick
+    raw terminal test is:
     `printf '\033[?1002h\033[?1006h'; cat -v` and click; it should print
     `^[[<0;x;yM` / `^[[<0;x;ym`.
   - Add `~/Library/Application Support/AquaTerm/Themes/Test.theme`, restart,
     and confirm it appears under View → Theme and in Preferences.
+  - With the shell at a prompt, the close button has no dot; run `sleep 20`
+    and a red dot appears. Press Cmd+Q while it runs and confirm the
+    Cancel/Quit alert; Cancel keeps the app running.
 
 Note: when the app is launched directly from an SSH shell rather than Finder,
 the WindowServer is reachable but the desktop pasteboard service may not be.

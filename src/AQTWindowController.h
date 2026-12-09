@@ -30,6 +30,9 @@
     AQTTheme *theme;
     AQTTerminalView *dragSource;
     AQTTerminalView *dragTarget;
+    NSTimer *busyTimer;
+    NSView *busyDot;
+    BOOL busyState;
 }
 - (id)init;
 - (AQTTerminalView *)activePane;
@@ -48,4 +51,5 @@
 - (void)applyPreferencesToAll;
 - (void)applyThemeName:(NSString *)name;
 - (void)makeActivePane:(AQTTerminalView *)v;
+- (BOOL)hasBusyProcess;
 @end

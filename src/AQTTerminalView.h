@@ -36,6 +36,7 @@
     NSScroller *scroller;
     BOOL dropHighlight;
     BOOL paneDragging;
+    BOOL cursorOutside;
 }
 - (id)initWithFrame:(NSRect)frame session:(AQTSession *)s
            delegate:(id<AQTTerminalViewDelegate>)d;
@@ -57,4 +58,5 @@
 - (void)refreshLayout;
 - (void)setDropHighlight:(BOOL)on;
 - (void)takeSession:(AQTSession *)s;
+- (void)updateCursorNow;
 @end

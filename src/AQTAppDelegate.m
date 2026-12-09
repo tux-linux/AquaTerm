@@ -213,6 +213,56 @@ static NSMenuItem *add_item(NSMenu *m, NSString *title, SEL action,
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)sender
+                    hasVisibleWindows:(BOOL)flag
+{
+    (void)sender;
+    (void)flag;
+    if ([controllers count] == 0) {
+        [self newWindow:nil];
+    } else {
+        AQTWindowController *wc = [self keyController];
+        if ([[wc window] isMiniaturized]) [[wc window] deminiaturize:nil];
+        [wc showWindow:nil];
+        [NSApp activateIgnoringOtherApps:YES];
+    }
+    return YES;
+}
+
+- (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender
+{
+    (void)sender;
+    return NO;
+}
+
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender
+{
+    NSEnumerator *e;
+    AQTWindowController *wc;
+    BOOL busy = NO;
+    (void)sender;
+    e = [controllers objectEnumerator];
+    while ((wc = [e nextObject])) {
+        if ([wc hasBusyProcess]) {
+            busy = YES;
+            break;
+        }
+    }
+    if (!busy) return NSTerminateNow;
+    {
+        NSAlert *a = [[[NSAlert alloc] init] autorelease];
+        [a setMessageText:@"Quit AquaTerm?"];
+        [a setInformativeText:
+            @"A process is still running. Quitting will terminate it."];
+        [a addButtonWithTitle:@"Cancel"];
+        [a addButtonWithTitle:@"Quit"];
+        [NSApp activateIgnoringOtherApps:YES];
+        if ([a runModal] == NSAlertFirstButtonReturn)
+            return NSTerminateCancel;
+    }
+    return NSTerminateNow;
+}
+
 - (AQTWindowController *)keyController
 {
     NSWindow *key = [NSApp keyWindow];

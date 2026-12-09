@@ -20,7 +20,7 @@ printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 CFLAGS="-O2 -g -Wall -Wno-unused-parameter -fno-strict-aliasing"
 INCLUDES="-Isrc"
-FRAMEWORKS="-framework Cocoa"
+FRAMEWORKS="-framework Cocoa -framework Carbon"
 LIBS=""
 
 echo "Compiling AquaTerm..."

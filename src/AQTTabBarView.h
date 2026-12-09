@@ -8,6 +8,8 @@
 - (void)tabBarDidRequestNewTab:(AQTTabBarView *)bar;
 @end
 
+#define AQT_TAB_BAR_HEIGHT 26.0f
+
 @interface AQTTabBarView : NSView {
     NSArray *titles;
     int selectedIndex;

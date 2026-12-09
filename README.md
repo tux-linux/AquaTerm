@@ -11,14 +11,20 @@ menus, and preferences are AppKit.
 
 ## Features
 
-- Aqua-style tabbed window with a brushed-metal tab strip, close buttons, and `+`.
-  The tab strip hides automatically when there is only one tab.
-- Nested split panes (left/right and top/bottom) inside each tab.
+- Aqua-style tabbed window with a real HIToolbox metal tab strip, close
+  buttons, and `+`. The tab strip hides automatically when there is only one
+  tab. Inactive tabs fade into the metal at the bottom; the selected tab stays
+  solid and connects to the content.
+- Split panes (left/right and top/bottom) inside each tab. Splitting in the
+  same direction adds a pane to the existing split and make all panes equal
+  (2, 3, 4, …); a different direction nests a new split.
 - Pane headers with a grip: drag a pane onto another pane to swap their
   contents (iTerm2-style rearrangement within a tab). Split dividers are
   slightly thicker and have a grab grip.
 - Native Aqua `NSScroller` on the right of every terminal pane, with a
   graphite tint. It updates live with scrollback.
+- I-beam text cursor over terminal content, open-hand cursor over the pane
+  drag header, and arrow in the window chrome/outside the window.
 - Light (Terminal.app-like white), Dark, and user-defined themes.
 - Custom themes are loaded from
   `~/Library/Application Support/AquaTerm/Themes/*.theme`.
@@ -35,10 +41,24 @@ menus, and preferences are AppKit.
 - Drag and drop file paths into the terminal (shell-quoted).
 - Input method (IME) marked text support.
 - Font family, size, weight, line spacing, and letter spacing controls.
-  Size and spacing use editable combo boxes, so any value can be typed.
+  Size and spacing use editable combo boxes; fractional values are accepted
+  and rounded to hundredths.
 - A shell that exits closes its pane, or its tab when it is the only pane.
+- A red dot appears on the window close button while a **foreground subprocess**
+  is running (nvim, ssh, less, etc.); an idle login shell does not trigger it.
+- Cmd+Q asks for confirmation with Aqua Cancel/Quit buttons when a foreground
+  subprocess is running, instead of killing it silently.
 - Local shells only. There is deliberately no built-in SSH launcher; type
   `ssh` in the terminal as usual.
+
+### Mouse-reporting note for nvim/vim
+
+Mouse reporting is enabled by the application, not by AquaTerm. In nvim/vim,
+run `:set mouse=a` (and put it in your `init.vim`/`.vimrc`). On the nvim 0.12
+build tested here, `nvim -u somefile` resets `mouse` during startup even if the
+file sets it; a normal `init.vim` with `set mouse=a` keeps it enabled. Check
+with `:set mouse?`. With mouse enabled, AquaTerm sends SGR clicks/drags/wheel
+events and nvim responds.
 
 ## Build
 
@@ -95,6 +115,7 @@ tab). These are NSUserDefaults argument-domain keys.
 | Cmd+= / Cmd+- | Bigger / smaller font |
 | Cmd+0 | Reset font size to 11 |
 | Cmd+, | Preferences |
+| Cmd+Q | Quit AquaTerm (asks first if a foreground subprocess is running) |
 | Cmd+? | Help |
 
 Terminal keys: arrows, Home/End, PageUp/PageDown, F1–F12, Option-as-Meta

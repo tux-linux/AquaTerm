@@ -1,4 +1,5 @@
 #import "AQTTabBarView.h"
+#import <Carbon/Carbon.h>
 
 static NSString *ellipsis_string(void)
 {
@@ -14,30 +15,6 @@ static NSString *truncate_to_width(NSString *s, float maxW, NSDictionary *attrs)
            [[t stringByAppendingString:ellipsis_string()] sizeWithAttributes:attrs].width > maxW)
         [t deleteCharactersInRange:NSMakeRange([t length] - 1, 1)];
     return [t stringByAppendingString:ellipsis_string()];
-}
-
-static NSImage *gBrushed = nil;
-
-static NSImage *brushed_image(void)
-{
-    int y, x;
-    if (gBrushed) return gBrushed;
-    gBrushed = [[NSImage alloc] initWithSize:NSMakeSize(96.0f, 26.0f)];
-    [gBrushed lockFocus];
-    for (y = 0; y < 26; y++) {
-        float base = 0.67f + (float)y / 25.0f * 0.13f;
-        for (x = 0; x < 96; x++) {
-            float streak = (float)((x * 37 + y * 11) % 19) / 19.0f * 0.08f;
-            float g = base + streak;
-            [[NSColor colorWithCalibratedRed:g * 0.99f
-                                       green:g
-                                        blue:g * 1.015f
-                                       alpha:1.0f] set];
-            NSRectFill(NSMakeRect(x, y, 1, 1));
-        }
-    }
-    [gBrushed unlockFocus];
-    return gBrushed;
 }
 
 static void fill_vgradient_color(NSRect r,
@@ -111,6 +88,12 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
 - (int)selectedIndex { return selectedIndex; }
 - (void)setDelegate:(id<AQTTabBarDelegate>)d { delegate = d; }
 
+- (void)resetCursorRects
+{
+    [super resetCursorRects];
+    [self addCursorRect:[self bounds] cursor:[NSCursor arrowCursor]];
+}
+
 - (void)layoutTabs
 {
     int n = (int)[titles count];
@@ -138,8 +121,25 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
     float h = NSHeight(b);
     int i;
 
-    [[NSColor colorWithPatternImage:brushed_image()] set];
-    NSRectFill(b);
+    {
+        NSGraphicsContext *gc = [NSGraphicsContext currentContext];
+        CGContextRef cg = gc ? (CGContextRef)[gc graphicsPort] : NULL;
+        if (cg) {
+            HIRect hr;
+            HIThemeBackgroundDrawInfo info;
+            hr.origin.x = NSMinX(b);
+            hr.origin.y = NSMinY(b);
+            hr.size.width = NSWidth(b);
+            hr.size.height = NSHeight(b);
+            info.version = 0;
+            info.state = kThemeStateActive;
+            info.kind = kThemeBackgroundMetal;
+            HIThemeDrawBackground(&hr, &info, cg, kHIThemeOrientationNormal);
+        } else {
+            [[NSColor colorWithCalibratedWhite:0.76f alpha:1.0f] set];
+            NSRectFill(b);
+        }
+    }
     [[NSColor colorWithCalibratedWhite:0.95f alpha:0.75f] set];
     NSRectFillUsingOperation(NSMakeRect(0, h - 1.0f, NSWidth(b), 1.0f),
                              NSCompositeSourceOver);
@@ -150,14 +150,14 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
     for (i = 0; i < tabCount; i++) {
         BOOL sel = (i == selectedIndex);
         NSRect hit = tabRects[i];
-        NSRect r = NSMakeRect(hit.origin.x, sel ? 0.0f : 3.0f,
-                              hit.size.width, sel ? h : h - 3.0f);
+        NSRect r = NSMakeRect(hit.origin.x, sel ? 0.0f : 8.0f,
+                              hit.size.width, sel ? h : h - 8.0f);
         NSBezierPath *path = top_rounded_path(r, 5.0f);
 
         if (sel)
             fill_vgradient_color(r, 0.99f, 1.00f, 1.00f, 0.89f, 0.93f, 0.98f);
         else
-            fill_vgradient_color(r, 0.87f, 0.89f, 0.92f, 0.72f, 0.75f, 0.79f);
+            fill_vgradient_color(r, 0.84f, 0.84f, 0.85f, 0.56f, 0.56f, 0.56f);
 
         [[NSColor colorWithCalibratedWhite:(sel ? 0.42f : 0.56f) alpha:1.0f] set];
         [path setLineWidth:1.0f];
@@ -177,6 +177,16 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
             [[NSColor colorWithCalibratedWhite:1.0f alpha:1.0f] set];
             NSRectFill(NSMakeRect(r.origin.x + 1.0f, 0.0f,
                                   r.size.width - 2.0f, 2.0f));
+        } else {
+            int fy;
+            for (fy = 0; fy <= 8; fy++) {
+                float a = (float)fy / 8.0f;
+                [[NSColor colorWithCalibratedRed:0.56f green:0.56f
+                                           blue:0.56f alpha:a] set];
+                NSRectFillUsingOperation(NSMakeRect(hit.origin.x, (float)fy,
+                                                    hit.size.width, 1.0f),
+                                         NSCompositeSourceOver);
+            }
         }
 
         {
@@ -190,7 +200,7 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
                                                 r.size.width - 30.0f, attrs);
             NSSize ts = [title sizeWithAttributes:attrs];
             [title drawAtPoint:NSMakePoint(r.origin.x + 9.0f,
-                                           r.origin.y + (r.size.height - ts.height) / 2.0f)
+                                           hit.origin.y + (hit.size.height - ts.height) / 2.0f)
                 withAttributes:attrs];
         }
 

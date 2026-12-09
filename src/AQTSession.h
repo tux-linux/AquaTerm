@@ -36,6 +36,7 @@
 - (int)rows;
 - (pid_t)childPID;
 - (BOOL)isAlive;
+- (BOOL)isBusy;
 - (void)stop;
 - (void)setDelegate:(id<AQTSessionDelegate>)d;
 @end

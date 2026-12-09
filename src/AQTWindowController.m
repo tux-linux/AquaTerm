@@ -18,6 +18,36 @@
 - (void)layoutContent;
 - (AQTTerminalView *)paneAtScreenPoint:(NSPoint)p;
 - (void)swapPane:(AQTTerminalView *)a withPane:(AQTTerminalView *)b;
+- (void)rebuildSubviewsOf:(NSView *)parent order:(NSArray *)order
+               replacing:(NSView *)oldView with:(NSView *)newView;
+- (void)equalizeSplitView:(NSSplitView *)sp;
+- (void)busyTick:(NSTimer *)t;
+- (void)updateBusyDot;
+@end
+
+@interface AQTBusyDotView : NSView
+@end
+
+@implementation AQTBusyDotView
+
+- (NSView *)hitTest:(NSPoint)p
+{
+    (void)p;
+    return nil;
+}
+
+- (void)drawRect:(NSRect)dirty
+{
+    NSRect b = NSInsetRect([self bounds], 1.0f, 1.0f);
+    NSBezierPath *p = [NSBezierPath bezierPathWithOvalInRect:b];
+    [[NSColor colorWithCalibratedRed:0.92f green:0.08f blue:0.08f alpha:1.0f] set];
+    [p fill];
+    [[NSColor colorWithCalibratedWhite:1.0f alpha:0.9f] set];
+    [p setLineWidth:1.0f];
+    [p stroke];
+    (void)dirty;
+}
+
 @end
 
 @implementation AQTTab
@@ -93,16 +123,34 @@
     contentView = [[NSView alloc] initWithFrame:frame];
     [w setContentView:contentView];
     tabBar = [[AQTTabBarView alloc] initWithFrame:
-        NSMakeRect(0, [contentView bounds].size.height - 26.0f,
-                   [contentView bounds].size.width, 26.0f)];
+        NSMakeRect(0, [contentView bounds].size.height - AQT_TAB_BAR_HEIGHT,
+                   [contentView bounds].size.width, AQT_TAB_BAR_HEIGHT)];
     [tabBar setAutoresizingMask:(NSViewWidthSizable | NSViewMinYMargin)];
     [tabBar setDelegate:self];
     [contentView addSubview:tabBar];
     container = [[NSView alloc] initWithFrame:
         NSMakeRect(0, 0, [contentView bounds].size.width,
-                   [contentView bounds].size.height - 26.0f)];
+                   [contentView bounds].size.height - AQT_TAB_BAR_HEIGHT)];
     [container setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
     [contentView addSubview:container];
+    {
+        NSButton *close = [w standardWindowButton:NSWindowCloseButton];
+        if (close) {
+            NSView *bar = [close superview];
+            NSRect br = [close frame];
+            busyDot = [[AQTBusyDotView alloc] initWithFrame:
+                NSMakeRect(NSMaxX(br) - 5.0f, NSMinY(br) - 2.0f, 7.0f, 7.0f)];
+            [busyDot setHidden:YES];
+            [bar addSubview:busyDot];
+        } else {
+            busyDot = nil;
+        }
+    }
+    busyState = NO;
+    busyTimer = [[NSTimer timerWithTimeInterval:0.6
+        target:self selector:@selector(busyTick:) userInfo:nil repeats:YES] retain];
+    [[NSRunLoop currentRunLoop] addTimer:busyTimer forMode:NSDefaultRunLoopMode];
+    [[NSRunLoop currentRunLoop] addTimer:busyTimer forMode:NSEventTrackingRunLoopMode];
     tabs = [[NSMutableArray alloc] init];
     selectedIndex = -1;
     theme = [[AQTTheme themeNamed:
@@ -114,6 +162,9 @@
 
 - (void)dealloc
 {
+    [busyTimer invalidate];
+    [busyTimer release];
+    [busyDot release];
     [tabs release];
     [tabBar release];
     [container release];
@@ -235,10 +286,10 @@
     BOOL show = ([tabs count] > 1);
     [tabBar setHidden:!show];
     if (show) {
-        [tabBar setFrame:NSMakeRect(0, cb.size.height - 26.0f,
-                                    cb.size.width, 26.0f)];
+        [tabBar setFrame:NSMakeRect(0, cb.size.height - AQT_TAB_BAR_HEIGHT,
+                                    cb.size.width, AQT_TAB_BAR_HEIGHT)];
         [container setFrame:NSMakeRect(0, 0, cb.size.width,
-                                       cb.size.height - 26.0f)];
+                                       cb.size.height - AQT_TAB_BAR_HEIGHT)];
     } else {
         [container setFrame:cb];
     }
@@ -340,32 +391,53 @@
     NSView *parent;
     NSRect f;
     AQTSplitView *sp;
+    NSArray *parentSubs = nil;
     if (!pane) return;
     parent = [pane superview];
     if (!parent) return;
     nv = [self createPane];
     if (!nv) { NSBeep(); return; }
+    [nv setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
     f = [pane frame];
+
+    if ([parent isKindOfClass:[NSSplitView class]] &&
+        [(NSSplitView *)parent isVertical] == (BOOL)vertical) {
+        NSArray *old = [[parent subviews] copy];
+        NSMutableArray *order = [NSMutableArray array];
+        NSEnumerator *e = [old objectEnumerator];
+        NSView *v;
+        BOOL inserted = NO;
+        while ((v = [e nextObject])) {
+            [order addObject:v];
+            if (v == (NSView *)pane) {
+                [order addObject:nv];
+                inserted = YES;
+            }
+        }
+        if (!inserted) [order addObject:nv];
+        [self rebuildSubviewsOf:parent order:order replacing:nil with:nil];
+        [old release];
+        [self equalizeSplitView:(NSSplitView *)parent];
+        [pane setNeedsDisplay:YES];
+        [nv setNeedsDisplay:YES];
+        [pane refreshLayout];
+        [nv refreshLayout];
+        [tab setActivePane:nv];
+        [self updateTabBar];
+        [[self window] makeFirstResponder:nv];
+        [nv setNeedsDisplay:YES];
+        return;
+    }
+
     sp = [[AQTSplitView alloc] initWithFrame:f];
     [sp setVertical:vertical];
+    if (parent != container) parentSubs = [[parent subviews] copy];
     [pane retain];
     [pane removeFromSuperview];
     [pane setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
-    [nv setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
     [sp addSubview:pane];
     [sp addSubview:nv];
-    {
-        NSRect b = [sp bounds];
-        if (vertical) {
-            [pane setFrame:NSMakeRect(0, 0, (b.size.width - 1.0f) / 2.0f, b.size.height)];
-            [nv setFrame:NSMakeRect((b.size.width + 1.0f) / 2.0f, 0,
-                                    (b.size.width - 1.0f) / 2.0f, b.size.height)];
-        } else {
-            [pane setFrame:NSMakeRect(0, (b.size.height + 1.0f) / 2.0f,
-                                      b.size.width, (b.size.height - 1.0f) / 2.0f)];
-            [nv setFrame:NSMakeRect(0, 0, b.size.width, (b.size.height - 1.0f) / 2.0f)];
-        }
-    }
+    [self equalizeSplitView:sp];
     if (parent == container) {
         [tab setRootView:sp];
         [container addSubview:sp];
@@ -373,10 +445,9 @@
         [sp setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
     } else {
         [sp setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
-        [parent addSubview:sp];
         [sp setFrame:f];
-        if ([parent isKindOfClass:[NSSplitView class]])
-            [(NSSplitView *)parent adjustSubviews];
+        [self rebuildSubviewsOf:parent order:parentSubs replacing:pane with:sp];
+        [parentSubs release];
     }
     [pane setNeedsDisplay:YES];
     [nv setNeedsDisplay:YES];
@@ -403,6 +474,54 @@
     [self splitActive:NO];
 }
 
+- (void)rebuildSubviewsOf:(NSView *)parent order:(NSArray *)order
+               replacing:(NSView *)oldView with:(NSView *)newView
+{
+    NSArray *current = [[parent subviews] copy];
+    NSEnumerator *e;
+    NSView *v;
+    for (e = [current objectEnumerator]; (v = [e nextObject]); )
+        [v removeFromSuperview];
+    [current release];
+    for (e = [order objectEnumerator]; (v = [e nextObject]); ) {
+        if (v == oldView) [parent addSubview:newView];
+        else [parent addSubview:v];
+    }
+    if ([parent isKindOfClass:[NSSplitView class]])
+        [(NSSplitView *)parent adjustSubviews];
+}
+
+- (void)equalizeSplitView:(NSSplitView *)sp
+{
+    NSArray *subs = [sp subviews];
+    int n = (int)[subs count];
+    int i;
+    NSRect b;
+    float div;
+    if (n < 1) return;
+    b = [sp bounds];
+    div = [sp dividerThickness];
+    if ([sp isVertical]) {
+        float w = (b.size.width - (float)(n - 1) * div) / (float)n;
+        if (w < 1.0f) w = 1.0f;
+        for (i = 0; i < n; i++) {
+            NSView *v = [subs objectAtIndex:i];
+            [v setFrame:NSMakeRect((float)i * (w + div), 0,
+                                   w, b.size.height)];
+        }
+    } else {
+        float h = (b.size.height - (float)(n - 1) * div) / (float)n;
+        if (h < 1.0f) h = 1.0f;
+        for (i = 0; i < n; i++) {
+            NSView *v = [subs objectAtIndex:i];
+            [v setFrame:NSMakeRect(0,
+                b.size.height - (float)(i + 1) * h - (float)i * div,
+                b.size.width, h)];
+        }
+    }
+    [sp adjustSubviews];
+}
+
 - (void)closePaneOrTab:(id)sender
 {
     AQTTab *tab = [self currentTab];
@@ -420,22 +539,50 @@
         NSView *sibling = nil;
         NSView *grand = [parent superview];
         NSRect f = [parent frame];
+        NSArray *grandSubs = nil;
+        if ([subs count] > 2) {
+            [pane removeFromSuperview];
+            [self equalizeSplitView:(NSSplitView *)parent];
+            {
+                NSArray *left = [parent subviews];
+                if ([left count] > 0) {
+                    AQTTerminalView *np =
+                        [self firstPaneInView:[left objectAtIndex:0]];
+                    if (np) {
+                        [tab setActivePane:np];
+                        [[self window] makeFirstResponder:np];
+                        [np refreshLayout];
+                    }
+                }
+            }
+            [self updateTabBar];
+            return;
+        }
         NSEnumerator *e = [subs objectEnumerator];
         NSView *sub;
         while ((sub = [e nextObject])) if (sub != (NSView *)pane) sibling = sub;
         if (!sibling) return;
+        if (grand != container && [grand isKindOfClass:[NSSplitView class]])
+            grandSubs = [[grand subviews] copy];
         [sibling retain];
         [sibling removeFromSuperview];
-        [parent removeFromSuperview];
         if (grand == container) {
+            [parent removeFromSuperview];
             [tab setRootView:sibling];
             [container addSubview:sibling];
             [sibling setFrame:[container bounds]];
         } else {
-            [grand addSubview:sibling];
             [sibling setFrame:f];
-            if ([grand isKindOfClass:[NSSplitView class]])
-                [(NSSplitView *)grand adjustSubviews];
+            [parent removeFromSuperview];
+            if (grandSubs) {
+                [self rebuildSubviewsOf:grand order:grandSubs replacing:parent
+                                    with:sibling];
+                [grandSubs release];
+            } else {
+                [grand addSubview:sibling];
+                if ([grand isKindOfClass:[NSSplitView class]])
+                    [(NSSplitView *)grand adjustSubviews];
+            }
         }
         [sibling setNeedsDisplay:YES];
         if ([sibling isKindOfClass:[AQTTerminalView class]])
@@ -630,10 +777,53 @@
     [self layoutContent];
 }
 
+- (BOOL)hasBusyProcess
+{
+    NSEnumerator *te = [tabs objectEnumerator];
+    AQTTab *tab;
+    while ((tab = [te nextObject])) {
+        NSMutableArray *panes = [NSMutableArray array];
+        NSEnumerator *pe;
+        AQTTerminalView *v;
+        [self collectPanes:panes inView:[tab rootView]];
+        pe = [panes objectEnumerator];
+        while ((v = [pe nextObject])) {
+            AQTSession *s = [v session];
+            if (s && [s isBusy]) return YES;
+        }
+    }
+    return NO;
+}
+
+- (void)busyTick:(NSTimer *)t
+{
+    (void)t;
+    [self updateBusyDot];
+}
+
+- (void)updateBusyDot
+{
+    BOOL busy = [self hasBusyProcess];
+    if (busy == busyState) return;
+    busyState = busy;
+    [busyDot setHidden:!busy];
+}
+
+- (void)windowWillClose:(NSNotification *)n
+{
+    (void)n;
+    if (busyTimer) {
+        [busyTimer invalidate];
+        [busyTimer release];
+        busyTimer = nil;
+    }
+}
+
 - (void)windowDidBecomeKey:(NSNotification *)n
 {
     (void)n;
     [[self activePane] focusChanged:YES];
+    [[self activePane] updateCursorNow];
 }
 
 - (void)windowDidResignKey:(NSNotification *)n
