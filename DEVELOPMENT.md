@@ -114,7 +114,10 @@ When a terminal is part of a split, it draws a 14 px pane header with a grip
 and the session title. The header is the drag handle for pane rearrangement.
 A native graphite `NSScroller` is a subview on the right; the grid width
 reserves its width, and the scroller's knob proportion tracks
-`rows / scrollback line count`.
+`rows / scrollback line count`. Internally `scrollOffset` is 0 at the live
+bottom, so the value written to `NSScroller` is `1 - scrollOffset/maxOffset`
+and `scrollerChanged:` reverses that mapping. The knob sits at the bottom for
+the live screen and at the top for the oldest scrollback.
 
 `resetCursorRects` installs an I-beam over terminal content, an open hand over
 the pane header, and an arrow over the scroller. `mouseEntered:` and
@@ -302,6 +305,9 @@ normal double-clickable `.app`.
     incoming lines, and return to a low idle CPU after the command. Type and
     move the cursor in `nvim`; only dirty rows and the cursor row should
     repaint, with no full-window background flash.
+  - Run `jot 100`, then press Shift+PageUp. The content moves toward older
+    lines and the scrollbar knob moves toward the top. Shift+PageDown returns
+    toward the live bottom and the knob returns to the bottom.
   - In `nvim` or `vim` with `:set mouse=a`, click to position the cursor,
     select with the mouse, and scroll. Check `:set mouse?` reports `mouse=a`.
     On the nvim 0.12 build tested here, `nvim -u file` resets `mouse` during

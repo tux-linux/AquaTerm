@@ -308,7 +308,8 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
         prop = (float)rows / (float)count;
         if (prop > 1.0f) prop = 1.0f;
         if (prop < 0.05f) prop = 0.05f;
-        v = (float)scrollOffset / (float)maxOff;
+        /* scrollOffset is 0 at the live bottom; NSScroller is 0 at the top. */
+        v = 1.0f - (float)scrollOffset / (float)maxOff;
     }
     if (!scrollerValid || v != scrollerValue || prop != scrollerProp) {
         scrollerValue = v;
@@ -371,7 +372,7 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
     float v = [s floatValue];
     if (v < 0.0f) v = 0.0f;
     if (v > 1.0f) v = 1.0f;
-    [self scrollToLine:(int)(v * (float)maxOff + 0.5f)];
+    [self scrollToLine:(int)((1.0f - v) * (float)maxOff + 0.5f)];
 }
 
 - (AQTSession *)session { return session; }
