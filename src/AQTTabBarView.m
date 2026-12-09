@@ -103,7 +103,7 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
     int n = (int)[titles count];
     float h = NSHeight([self bounds]);
     float w = NSWidth([self bounds]);
-    float avail = w - 16.0f - 28.0f;
+    float avail = w - 16.0f - 34.0f;
     float tw = n > 0 ? avail / (float)n : 140.0f;
     float x = 8.0f;
     int i;
@@ -112,11 +112,12 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
     tabCount = n > 64 ? 64 : n;
     for (i = 0; i < tabCount; i++) {
         tabRects[i] = NSMakeRect(x, 0.0f, tw - 3.0f, h);
-        closeRects[i] = NSMakeRect(x + tw - 20.0f, (h - 12.0f) / 2.0f,
+        closeRects[i] = NSMakeRect(x + tw - 20.0f,
+                                   ((h - 2.0f) - 12.0f) / 2.0f,
                                    12.0f, 12.0f);
         x += tw;
     }
-    plusRect = NSMakeRect(x + 4.0f, 8.0f, 28.0f, h - 10.0f);
+    plusRect = NSMakeRect(x, 0.0f, 30.0f, h - 2.0f);
 }
 
 - (void)drawRect:(NSRect)dirty
@@ -160,14 +161,12 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
                               hit.size.width, sel ? h - 2.0f : h - 10.0f);
         NSBezierPath *path = top_rounded_path(r, 6.5f);
 
+        [NSGraphicsContext saveGraphicsState];
+        [path addClip];
         if (sel)
             fill_vgradient_color(r, 0.99f, 1.00f, 1.00f, 0.89f, 0.93f, 0.98f);
         else
             fill_vgradient_color(r, 0.84f, 0.84f, 0.85f, 0.56f, 0.56f, 0.56f);
-
-        [[NSColor colorWithCalibratedWhite:(sel ? 0.42f : 0.56f) alpha:1.0f] set];
-        [path setLineWidth:1.0f];
-        [path stroke];
 
         [[NSColor colorWithCalibratedWhite:1.0f alpha:(sel ? 0.85f : 0.35f)] set];
         NSRectFillUsingOperation(NSMakeRect(r.origin.x + 1.0f,
@@ -183,7 +182,14 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
             [[NSColor colorWithCalibratedWhite:1.0f alpha:1.0f] set];
             NSRectFill(NSMakeRect(r.origin.x + 1.0f, 0.0f,
                                   r.size.width - 2.0f, 2.0f));
-        } else {
+        }
+        [NSGraphicsContext restoreGraphicsState];
+
+        [[NSColor colorWithCalibratedWhite:(sel ? 0.42f : 0.56f) alpha:1.0f] set];
+        [path setLineWidth:1.0f];
+        [path stroke];
+
+        if (!sel) {
             int fy;
             for (fy = 0; fy <= 8; fy++) {
                 float a = (float)fy / 8.0f;
@@ -195,7 +201,7 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
             }
             if (act) {
                 NSRect dr = NSMakeRect(r.origin.x + 6.0f,
-                                       NSMidY(hit) - 2.5f, 5.0f, 5.0f);
+                                       (h - 2.0f) / 2.0f - 2.5f, 5.0f, 5.0f);
                 [[NSColor colorWithCalibratedWhite:0.45f alpha:1.0f] set];
                 [[NSBezierPath bezierPathWithOvalInRect:dr] fill];
             }
@@ -219,7 +225,7 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
             title = truncate_to_width([titles objectAtIndex:i], avail, attrs);
             ts = [title sizeWithAttributes:attrs];
             [title drawAtPoint:NSMakePoint(tx,
-                                           hit.origin.y + (hit.size.height - ts.height) / 2.0f)
+                                           ((h - 2.0f) - ts.height) / 2.0f)
                 withAttributes:attrs];
         }
 
@@ -238,16 +244,20 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
 
     {
         NSBezierPath *p = top_rounded_path(plusRect, 6.5f);
-        fill_vgradient_color(plusRect, 0.84f, 0.84f, 0.85f, 0.56f, 0.56f, 0.56f);
+        [NSGraphicsContext saveGraphicsState];
+        [p addClip];
+        fill_vgradient_color(plusRect, 0.86f, 0.86f, 0.87f, 0.56f, 0.56f, 0.56f);
+        [NSGraphicsContext restoreGraphicsState];
         [[NSColor colorWithCalibratedWhite:0.56f alpha:1.0f] set];
         [p setLineWidth:1.0f];
         [p stroke];
+        [[NSColor colorWithCalibratedWhite:0.30f alpha:1.0f] set];
         NSRectFill(NSMakeRect(plusRect.origin.x + 8.0f,
                               plusRect.origin.y + plusRect.size.height / 2.0f - 0.5f,
                               plusRect.size.width - 16.0f, 1.0f));
         NSRectFill(NSMakeRect(plusRect.origin.x + plusRect.size.width / 2.0f - 0.5f,
-                              plusRect.origin.y + 4.0f,
-                              1.0f, plusRect.size.height - 8.0f));
+                              plusRect.origin.y + 6.0f,
+                              1.0f, plusRect.size.height - 12.0f));
     }
     (void)dirty;
 }
