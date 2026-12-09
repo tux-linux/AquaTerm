@@ -480,7 +480,12 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
 - (void)sessionDidUpdate:(AQTSession *)s
 {
     (void)s;
-    pendingDraw = YES;
+    if (fastDrawUntil > CFAbsoluteTimeGetCurrent()) {
+        pendingDraw = NO;
+        [self setNeedsDisplay:YES];
+    } else {
+        pendingDraw = YES;
+    }
     if ([self window])
         [[self window] setAcceptsMouseMovedEvents:YES];
     [self updateScroller];
@@ -1467,6 +1472,7 @@ static NSString *string_for_cell(AQTCell *c)
     int kc = (int)[e keyCode];
     AQTVT *vt;
     if (!session) return;
+    fastDrawUntil = CFAbsoluteTimeGetCurrent() + 0.4;
     vt = [session vtPtr];
     [self scrollToLine:0];
 

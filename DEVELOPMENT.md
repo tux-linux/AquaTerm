@@ -60,13 +60,17 @@ the requested shell as a login shell (`-bash`). The parent:
   reader thread drains that queue through the wake pipe.
 
 All screen mutation therefore happens on the main thread; no locks protect the
-cell grid. A single `NSLock` protects the pending-write buffer.
+cell grid. A single `NSLock` protects the pending-write buffer and serializes
+writes to the PTY master.
 
 ### Renderer
 
 `AQTTerminalView` is a custom `NSView`, not an `NSTextView`. At 30 Hz the draw
-timer checks a `pendingDraw` flag and calls `setNeedsDisplay:`. `drawRect:`
-walks each visible row and:
+timer checks a `pendingDraw` flag and calls `setNeedsDisplay:`. For 0.4 s after
+a key event, output is drawn immediately instead of waiting for the timer, so
+local echo stays responsive.
+
+`drawRect:` walks each visible row and:
 
 1. batches adjacent cells with the same background color into one
    `NSRectFill`;

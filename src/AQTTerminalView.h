@@ -42,6 +42,7 @@
     BOOL dropHighlight;
     BOOL paneDragging;
     BOOL cursorOutside;
+    double fastDrawUntil;
 }
 - (id)initWithFrame:(NSRect)frame session:(AQTSession *)s
            delegate:(id<AQTTerminalViewDelegate>)d;
