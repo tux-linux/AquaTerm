@@ -226,6 +226,15 @@ Expected output ends with `ALL TESTS PASSED`.
   the WindowServer works but the desktop pasteboard service may not. Launch
   from Finder (double-click) for normal clipboard behavior.
 
+## Credits
+
+This project was made with **AI assistance**. The implementation, debugging,
+and documentation were produced with **DeepSeek V4.1 Flash 1017** running in
+the [OpenCode](https://opencode.ai) coding agent, under human direction,
+design feedback, testing, and review. The terminal core, AppKit UI, and
+Tiger-specific workarounds were iterated against a real PowerPC Mac OS X
+10.4.11 machine.
+
 ## Layout
 
 ```
