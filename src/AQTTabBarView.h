@@ -21,7 +21,6 @@
     id<AQTTabBarDelegate> delegate;
     NSRect tabRects[64];
     NSRect closeRects[64];
-    NSRect plusRect;
     int tabCount;
 }
 - (void)setTitles:(NSArray *)t selectedIndex:(int)index activities:(NSArray *)a;

@@ -78,21 +78,6 @@
 
 @end
 
-static NSImage *aqt_plus_image(void)
-{
-    NSImage *img = [[[NSImage alloc] initWithSize:NSMakeSize(7.0f, 7.0f)]
-        autorelease];
-    [img lockFocus];
-    [[NSColor blackColor] set];
-    [NSBezierPath setDefaultLineWidth:1.2f];
-    [NSBezierPath strokeLineFromPoint:NSMakePoint(1.0f, 3.5f)
-                              toPoint:NSMakePoint(6.0f, 3.5f)];
-    [NSBezierPath strokeLineFromPoint:NSMakePoint(3.5f, 1.0f)
-                              toPoint:NSMakePoint(3.5f, 6.0f)];
-    [NSBezierPath setDefaultLineWidth:1.0f];
-    [img unlockFocus];
-    return img;
-}
 
 @implementation AQTNativeTabBar
 
@@ -104,22 +89,11 @@ static NSImage *aqt_plus_image(void)
     updating = NO;
     [self setTabViewType:NSTopTabsBezelBorder];
     [self setAllowsTruncatedLabels:YES];
-    plusButton = [[NSButton alloc] initWithFrame:
-        NSMakeRect(NSWidth(frame) - 24.0f, 6.0f, 16.0f, 16.0f)];
-    [plusButton setBezelStyle:NSCircularBezelStyle];
-    [plusButton setButtonType:NSMomentaryPushButton];
-    [plusButton setTitle:@""];
-    [plusButton setImage:aqt_plus_image()];
-    [plusButton setImagePosition:NSImageOnly];
-    [plusButton setTarget:self];
-    [plusButton setAction:@selector(newTab:)];
-    [plusButton setAutoresizingMask:(NSViewMinXMargin | NSViewMinYMargin)];
     return self;
 }
 
 - (void)dealloc
 {
-    [plusButton release];
     [itemObjects release];
     [super dealloc];
 }

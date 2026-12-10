@@ -6,7 +6,6 @@
 @interface AQTNativeTabBar : NSTabView {
     id<AQTTabBarDelegate> barDelegate;
     NSMutableArray *itemObjects;
-    NSButton *plusButton;
     BOOL updating;
 }
 - (void)setTitles:(NSArray *)t selectedIndex:(int)index

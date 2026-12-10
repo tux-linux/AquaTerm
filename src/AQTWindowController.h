@@ -28,7 +28,9 @@
     NSView *contentView;
     NSView *container;
     id tabBar;
-    id plusButton;
+#ifdef AQT_PUMA
+    NSView *leftEdge, *rightEdge;
+#endif
     NSMutableArray *tabs;
     int selectedIndex;
     AQTTheme *theme;

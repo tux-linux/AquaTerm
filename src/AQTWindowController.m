@@ -6,21 +6,31 @@
 #ifdef AQT_PUMA
 #import "AQTNativeTabBar.h"
 
-static NSImage *puma_plus_image(void)
-{
-    NSImage *img = [[[NSImage alloc] initWithSize:NSMakeSize(7.0f, 7.0f)]
-        autorelease];
-    [img lockFocus];
-    [[NSColor blackColor] set];
-    [NSBezierPath setDefaultLineWidth:1.2f];
-    [NSBezierPath strokeLineFromPoint:NSMakePoint(1.0f, 3.5f)
-                              toPoint:NSMakePoint(6.0f, 3.5f)];
-    [NSBezierPath strokeLineFromPoint:NSMakePoint(3.5f, 1.0f)
-                              toPoint:NSMakePoint(3.5f, 6.0f)];
-    [NSBezierPath setDefaultLineWidth:1.0f];
-    [img unlockFocus];
-    return img;
+@interface AQTEdgeView : NSView {
+    NSColor *color;
 }
+- (id)initWithFrame:(NSRect)r color:(NSColor *)c;
+@end
+
+@implementation AQTEdgeView
+- (id)initWithFrame:(NSRect)r color:(NSColor *)c
+{
+    self = [super initWithFrame:r];
+    if (self) color = [c retain];
+    return self;
+}
+- (void)dealloc
+{
+    [color release];
+    [super dealloc];
+}
+- (void)drawRect:(NSRect)r
+{
+    [color set];
+    NSRectFill(r);
+}
+@end
+
 #endif
 #import <stdlib.h>
 
@@ -152,18 +162,14 @@ static NSImage *puma_plus_image(void)
     [container setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
     [contentView addSubview:container];
 #ifdef AQT_PUMA
-    plusButton = [[NSButton alloc] initWithFrame:
-        NSMakeRect(0, 0, 16, 16)];
-    [plusButton setBezelStyle:NSCircularBezelStyle];
-    [plusButton setButtonType:NSMomentaryPushButton];
-    [[plusButton cell] setControlSize:NSSmallControlSize];
-    [plusButton setTitle:@""];
-    [plusButton setImage:puma_plus_image()];
-    [plusButton setImagePosition:NSImageOnly];
-    [plusButton setTarget:self];
-    [plusButton setAction:@selector(newTab:)];
-    [plusButton setAutoresizingMask:(NSViewMinXMargin | NSViewMinYMargin)];
-    [contentView addSubview:plusButton];
+    leftEdge = [[AQTEdgeView alloc] initWithFrame:NSZeroRect
+        color:[NSColor colorWithCalibratedRed:0.46f green:0.56f blue:0.70f
+                                        alpha:0.85f]];
+    rightEdge = [[AQTEdgeView alloc] initWithFrame:NSZeroRect
+        color:[NSColor colorWithCalibratedRed:0.46f green:0.56f blue:0.70f
+                                        alpha:0.85f]];
+    [contentView addSubview:leftEdge];
+    [contentView addSubview:rightEdge];
 #endif
     busyState = NO;
     busyTimer = [[NSTimer timerWithTimeInterval:0.6
@@ -189,7 +195,10 @@ static NSImage *puma_plus_image(void)
     [contentView release];
     [theme release];
     [pendingPane release];
-    [plusButton release];
+#ifdef AQT_PUMA
+    [leftEdge release];
+    [rightEdge release];
+#endif
     [super dealloc];
 }
 
@@ -317,31 +326,39 @@ static NSImage *puma_plus_image(void)
     [tabBar setHidden:!show];
 #endif
     if (show) {
-        [tabBar setFrame:NSMakeRect(0, cb.size.height - AQT_TAB_BAR_HEIGHT,
-                                    cb.size.width, AQT_TAB_BAR_HEIGHT)];
 #ifdef AQT_PUMA
         {
-            NSRect cr = [(AQTNativeTabBar *)tabBar contentRect];
-            [container setFrame:NSMakeRect(NSMinX(cr), 0, NSWidth(cr),
-                                           cb.size.height - AQT_TAB_BAR_HEIGHT)];
+            NSRect cr;
+            float topPad = 5.0f;
+            float bottomPad = 5.0f;
+            float tabY = cb.size.height - topPad - AQT_TAB_BAR_HEIGHT;
+            float h = tabY - bottomPad;
+            [tabBar setFrame:NSMakeRect(0, tabY, cb.size.width,
+                                        AQT_TAB_BAR_HEIGHT)];
+            cr = [(AQTNativeTabBar *)tabBar contentRect];
+            [container setFrame:NSMakeRect(NSMinX(cr), 0, NSWidth(cr), h)];
+            [container removeFromSuperview];
+            [contentView addSubview:container];
+            [leftEdge setFrame:NSMakeRect(NSMinX(cr) - 1.0f, 0, 1.0f, h)];
+            [rightEdge setFrame:NSMakeRect(NSMaxX(cr), 0, 1.0f, h)];
+            [leftEdge removeFromSuperview];
+            [rightEdge removeFromSuperview];
+            [contentView addSubview:leftEdge];
+            [contentView addSubview:rightEdge];
         }
 #else
+        [tabBar setFrame:NSMakeRect(0, cb.size.height - AQT_TAB_BAR_HEIGHT,
+                                    cb.size.width, AQT_TAB_BAR_HEIGHT)];
         [container setFrame:NSMakeRect(0, 0, cb.size.width,
                                        cb.size.height - AQT_TAB_BAR_HEIGHT)];
 #endif
     } else {
         [container setFrame:cb];
-    }
 #ifdef AQT_PUMA
-    if (show) {
-        if ([plusButton superview] != contentView)
-            [contentView addSubview:plusButton];
-        [plusButton setFrame:NSMakeRect(cb.size.width - 26.0f,
-                                        cb.size.height - 22.0f, 16.0f, 16.0f)];
-    } else {
-        [plusButton removeFromSuperview];
-    }
+        [leftEdge removeFromSuperview];
+        [rightEdge removeFromSuperview];
 #endif
+    }
 }
 
 

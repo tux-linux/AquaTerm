@@ -120,7 +120,7 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
     int n = (int)[titles count];
     float h = NSHeight([self bounds]);
     float w = NSWidth([self bounds]);
-    float avail = w - 16.0f - 34.0f;
+    float avail = w - 16.0f;
     float tw = n > 0 ? avail / (float)n : 140.0f;
     float x = 8.0f;
     int i;
@@ -134,7 +134,6 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
                                    12.0f, 12.0f);
         x += tw;
     }
-    plusRect = NSMakeRect(x, 0.0f, 30.0f, h - 2.0f);
 }
 
 - (void)drawRect:(NSRect)dirty
@@ -288,48 +287,6 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
         }
     }
 
-    {
-#ifdef AQT_PUMA
-        NSRect pr = NSMakeRect(NSMidX(plusRect) - 8.0f,
-                               NSMidY(plusRect) - 8.0f, 16.0f, 16.0f);
-        NSBezierPath *p = [NSBezierPath bezierPathWithOvalInRect:pr];
-        [NSGraphicsContext saveGraphicsState];
-        [p addClip];
-        fill_vgradient_color(pr, 0.58f, 0.80f, 1.00f, 0.06f, 0.32f, 0.86f);
-        [[NSColor colorWithCalibratedWhite:1.0f alpha:0.45f] set];
-        NSRectFill(NSMakeRect(pr.origin.x + 4.0f,
-                              pr.origin.y + pr.size.height - 4.0f,
-                              pr.size.width - 8.0f, 1.0f));
-        [NSGraphicsContext restoreGraphicsState];
-        [[NSColor colorWithCalibratedRed:0.04f green:0.22f blue:0.62f
-                                   alpha:1.0f] set];
-        [p setLineWidth:1.0f];
-        [p stroke];
-        [[NSColor whiteColor] set];
-        [NSBezierPath setDefaultLineWidth:1.6f];
-        [NSBezierPath strokeLineFromPoint:NSMakePoint(NSMidX(pr) - 3.0f, NSMidY(pr))
-                                  toPoint:NSMakePoint(NSMidX(pr) + 3.0f, NSMidY(pr))];
-        [NSBezierPath strokeLineFromPoint:NSMakePoint(NSMidX(pr), NSMidY(pr) - 3.0f)
-                                  toPoint:NSMakePoint(NSMidX(pr), NSMidY(pr) + 3.0f)];
-        [NSBezierPath setDefaultLineWidth:1.0f];
-#else
-        NSBezierPath *p = top_rounded_path(plusRect, 6.5f);
-        [NSGraphicsContext saveGraphicsState];
-        [p addClip];
-        fill_vgradient_color(plusRect, 0.84f, 0.84f, 0.85f, 0.56f, 0.56f, 0.56f);
-        [NSGraphicsContext restoreGraphicsState];
-        [[NSColor colorWithCalibratedWhite:0.56f alpha:1.0f] set];
-        [p setLineWidth:1.0f];
-        [p stroke];
-        [[NSColor colorWithCalibratedWhite:0.30f alpha:1.0f] set];
-        NSRectFill(NSMakeRect(plusRect.origin.x + 8.0f,
-                              plusRect.origin.y + plusRect.size.height / 2.0f - 0.5f,
-                              plusRect.size.width - 16.0f, 1.0f));
-        NSRectFill(NSMakeRect(plusRect.origin.x + plusRect.size.width / 2.0f - 0.5f,
-                              plusRect.origin.y + 6.0f,
-                              1.0f, plusRect.size.height - 12.0f));
-#endif
-    }
     (void)dirty;
 }
 
@@ -338,10 +295,6 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
     NSPoint p = [self convertPoint:[e locationInWindow] fromView:nil];
     int i;
     [self layoutTabs];
-    if (NSPointInRect(p, plusRect)) {
-        if (delegate) [delegate tabBarDidRequestNewTab:self];
-        return;
-    }
     for (i = 0; i < tabCount; i++) {
         if (NSPointInRect(p, closeRects[i])) {
             if (delegate) [delegate tabBar:self didCloseTab:i];
