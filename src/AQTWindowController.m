@@ -327,11 +327,12 @@
     if (show) {
 #ifdef AQT_PUMA
         /* Native NSTabView insets its content by 10 px on the left/right and
-           13 px on the bottom.  Offset the tab view so the terminal has the
-           same 11 px visible outer margin as the top tab strip. */
+           13 px on the bottom.  Offset the tab view so the terminal has
+           consistent visible outer margins on all sides; the top margin is
+           intentionally 2 px tighter than the sides/bottom. */
         [tabBar setFrame:NSMakeRect(1.0f, -2.0f,
                                     cb.size.width - 2.0f,
-                                    cb.size.height - 7.0f)];
+                                    cb.size.height - 5.0f)];
 #else
         [tabBar setFrame:NSMakeRect(0, cb.size.height - AQT_TAB_BAR_HEIGHT,
                                     cb.size.width, AQT_TAB_BAR_HEIGHT)];

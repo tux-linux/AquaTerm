@@ -227,6 +227,17 @@
                 [barDelegate tabBar:(AQTTabBarView *)self didCloseTab:idx];
             return;
         }
+        {
+            int idx = [self indexOfTabViewItem:it];
+            /* On Puma, selecting an item here makes NSTabView notify the
+               delegate with the previously selected item, which would
+               immediately select it again.  Let the controller switch
+               tabs instead; it updates the native selection while the
+               updating guard is set. */
+            if (barDelegate && idx != NSNotFound)
+                [barDelegate tabBar:(AQTTabBarView *)self didSelectTab:idx];
+        }
+        return;
     }
     [super mouseDown:e];
 }
