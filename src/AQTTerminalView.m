@@ -1,8 +1,18 @@
 #import "AQTTerminalView.h"
 #import "AQTSession.h"
 #import "AQTTheme.h"
+#import "AQTCompat.h"
 #import <math.h>
 #import <stdlib.h>
+
+static NSCursor *header_cursor(void)
+{
+#ifdef AQT_PUMA
+    return [NSCursor arrowCursor];
+#else
+    return [NSCursor openHandCursor];
+#endif
+}
 
 static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
 {
@@ -69,12 +79,16 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
 - (id)initWithFrame:(NSRect)frame session:(AQTSession *)s
            delegate:(id<AQTTerminalViewDelegate>)d
 {
+    NSUserDefaults *defs;
+    NSString *tn;
+    NSString *fn;
+    float fs;
     self = [super initWithFrame:frame];
     if (!self) return nil;
-    NSUserDefaults *defs = [NSUserDefaults standardUserDefaults];
-    NSString *tn = [defs stringForKey:@"AQTThemeName"];
-    NSString *fn = [defs stringForKey:@"AQTFontName"];
-    float fs = [defs floatForKey:@"AQTFontSize"];
+    defs = [NSUserDefaults standardUserDefaults];
+    tn = [defs stringForKey:@"AQTThemeName"];
+    fn = [defs stringForKey:@"AQTFontName"];
+    fs = [defs floatForKey:@"AQTFontSize"];
     session = [s retain];
     delegate = d;
     theme = [[AQTTheme themeNamed:(tn ? tn : @"Light")] retain];
@@ -109,7 +123,9 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
             NSMakeRect(NSWidth([self bounds]) - sbw, 0, sbw, NSHeight([self bounds]))];
         [scroller setAutoresizingMask:NSViewMinXMargin];
         [scroller setControlSize:NSSmallControlSize];
+#ifndef AQT_PUMA
         [scroller setControlTint:NSGraphiteControlTint];
+#endif
         [scroller setArrowsPosition:NSScrollerArrowsNone];
         [scroller setTarget:self];
         [scroller setAction:@selector(scrollerChanged:)];
@@ -156,7 +172,7 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
     if (inset > 0.0f) {
         [self addCursorRect:NSMakeRect(0, NSHeight(b) - inset,
                                        NSWidth(b), inset)
-                     cursor:[NSCursor openHandCursor]];
+                     cursor:header_cursor()];
     }
 }
 
@@ -178,7 +194,7 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
 {
     NSRect b = [self bounds];
     if ([self pointInHeader:p]) {
-        [[NSCursor openHandCursor] set];
+        [header_cursor() set];
     } else if (p.x < NSWidth(b) - [self scrollbarWidth]) {
         [[NSCursor IBeamCursor] set];
     } else {
@@ -256,10 +272,10 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
     attrs = [NSDictionary dictionaryWithObject:font forKey:NSFontAttributeName];
     w = [@"M" sizeWithAttributes:attrs].width;
     if (w < 1.0f) w = 7.0f;
-    cellW = floorf(w + 0.5f + letterSpacing);
+    cellW = floor(w + 0.5f + letterSpacing);
     if (cellW < 4.0f) cellW = 4.0f;
     h = [font ascender] - [font descender];
-    cellH = ceilf(h) + lineSpacing;
+    cellH = ceil(h) + lineSpacing;
     if (cellH < 8.0f) cellH = 8.0f;
     [self updateGridSize];
 }
@@ -269,8 +285,8 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
     NSRect b = [self bounds];
     float inset = [self topInset];
     float sbw = [self scrollbarWidth];
-    int nc = (int)floorf((NSWidth(b) - 8.0f - sbw) / cellW);
-    int nr = (int)floorf((NSHeight(b) - 8.0f - inset) / cellH);
+    int nc = (int)floor((NSWidth(b) - 8.0f - sbw) / cellW);
+    int nr = (int)floor((NSHeight(b) - 8.0f - inset) / cellH);
     if (nc < 2) nc = 2;
     if (nr < 2) nr = 2;
     if (scroller) {
@@ -929,17 +945,29 @@ static NSString *string_for_cell(AQTCell *c)
                               attrs:(uint16_t)a
 {
     NSMutableDictionary *d = [NSMutableDictionary dictionaryWithCapacity:5];
+#ifdef AQT_PUMA
+    if (a & AQT_ATTR_ITALIC)
+        f = (a & AQT_ATTR_BOLD) ? boldItalicFont : italicFont;
+#endif
     [d setObject:f forKey:NSFontAttributeName];
     [d setObject:fg forKey:NSForegroundColorAttributeName];
     if (a & AQT_ATTR_UNDERLINE)
-        [d setObject:[NSNumber numberWithInt:NSUnderlineStyleSingle]
+        [d setObject:[NSNumber numberWithInt:AQT_UNDERLINE_STYLE]
               forKey:NSUnderlineStyleAttributeName];
-    if (a & AQT_ATTR_STRIKE)
-        [d setObject:[NSNumber numberWithInt:NSUnderlineStyleSingle]
+    if (a & AQT_ATTR_STRIKE) {
+#ifdef AQT_PUMA
+        [d setObject:[NSNumber numberWithUnsignedInt:NSUnderlineStrikethroughMask]
+              forKey:NSUnderlineStyleAttributeName];
+#else
+        [d setObject:[NSNumber numberWithInt:AQT_UNDERLINE_STYLE]
               forKey:NSStrikethroughStyleAttributeName];
+#endif
+    }
+#ifndef AQT_PUMA
     if (a & AQT_ATTR_ITALIC)
         [d setObject:[NSNumber numberWithFloat:0.16f]
               forKey:NSObliquenessAttributeName];
+#endif
     return d;
 }
 
@@ -1150,7 +1178,7 @@ static NSString *string_for_cell(AQTCell *c)
         NSMutableDictionary *a = [NSMutableDictionary dictionaryWithCapacity:3];
         [a setObject:font forKey:NSFontAttributeName];
         [a setObject:[theme foreground] forKey:NSForegroundColorAttributeName];
-        [a setObject:[NSNumber numberWithInt:NSUnderlineStyleSingle]
+        [a setObject:[NSNumber numberWithInt:AQT_UNDERLINE_STYLE]
               forKey:NSUnderlineStyleAttributeName];
         [markedText drawAtPoint:NSMakePoint(x, y) withAttributes:a];
     }
@@ -1174,8 +1202,8 @@ static NSString *string_for_cell(AQTCell *c)
 - (BOOL)cellForPoint:(NSPoint)p row:(int *)row col:(int *)col
 {
     NSRect b = [self bounds];
-    int r = (int)floorf((NSHeight(b) - 4.0f - [self topInset] - p.y) / cellH);
-    int c = (int)floorf((p.x - 4.0f) / cellW);
+    int r = (int)floor((NSHeight(b) - 4.0f - [self topInset] - p.y) / cellH);
+    int c = (int)floor((p.x - 4.0f) / cellW);
     if (r < 0) r = 0;
     if (r >= rows) r = rows - 1;
     if (c < 0) c = 0;

@@ -114,10 +114,17 @@
             BOOL fixed = NO;
             if (!f) f = [NSFont fontWithName:family size:12.0f];
             if (f) {
-                NSFontSymbolicTraits st = [[f fontDescriptor] symbolicTraits];
-                if ((st & NSFontFamilyClassMask) == NSFontSymbolicClass)
-                    fixed = NO;
-                else {
+#ifdef AQT_PUMA
+                fixed = [f isFixedPitch];
+#else
+                {
+                    NSFontSymbolicTraits st =
+                        [[f fontDescriptor] symbolicTraits];
+                    if ((st & NSFontFamilyClassMask) == NSFontSymbolicClass)
+                        fixed = NO;
+                }
+#endif
+                if (!fixed) {
                     fixed = ([fm traitsOfFont:f] & NSFixedPitchFontMask) != 0;
                     if (!fixed) {
                         NSDictionary *a = [NSDictionary dictionaryWithObject:f
@@ -231,7 +238,9 @@
     [self addLabel:@"Shell:" frame:NSMakeRect(20, 237, 88, 26)];
     shellField = [[NSTextField alloc] initWithFrame:NSMakeRect(118, 237, 320, 26)];
     [shellField setFont:[NSFont systemFontOfSize:12.0f]];
+#ifndef AQT_PUMA
     [[shellField cell] setPlaceholderString:@"$SHELL"];
+#endif
     [shellField setToolTip:@"Absolute path to the shell. Empty uses $SHELL."];
     [cv addSubview:shellField];
     [shellField release];
@@ -367,9 +376,9 @@
     if (line > 32.0f) line = 32.0f;
     if (letter < -2.0f) letter = -2.0f;
     if (letter > 16.0f) letter = 16.0f;
-    size = floorf(size * 100.0f + 0.5f) / 100.0f;
-    line = floorf(line * 100.0f + 0.5f) / 100.0f;
-    letter = floorf(letter * 100.0f + 0.5f) / 100.0f;
+    size = floor(size * 100.0f + 0.5f) / 100.0f;
+    line = floor(line * 100.0f + 0.5f) / 100.0f;
+    letter = floor(letter * 100.0f + 0.5f) / 100.0f;
 
     [d setObject:[[themePopup selectedItem] title] forKey:@"AQTThemeName"];
     [d setObject:[[fontPopup selectedItem] title] forKey:@"AQTFontName"];

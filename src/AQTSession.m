@@ -1,4 +1,5 @@
 #import "AQTSession.h"
+#import "AQTCompat.h"
 #import <util.h>
 #import <sys/ioctl.h>
 #import <sys/select.h>
@@ -51,8 +52,9 @@ static void cb_clipboard(void *ctx, const char *b64, int selection)
         return;
     raw = b64_decode(b64, &len);
     if (!raw) return;
-    str = [[[NSString alloc] initWithBytes:raw length:(unsigned)len
-                                   encoding:NSUTF8StringEncoding] autorelease];
+    str = [[[NSString alloc] initWithData:
+        [NSData dataWithBytes:raw length:(unsigned)len]
+        encoding:NSUTF8StringEncoding] autorelease];
     free((void *)raw);
     if (!str) return;
     pb = [NSPasteboard generalPasteboard];
@@ -186,6 +188,9 @@ static const char *b64_decode(const char *in, int *outLen)
     }
 
     alive = YES;
+#ifdef AQT_PUMA
+    AQTPrepareMainThreadDispatcher();
+#endif
     [self retain];
     [NSThread detachNewThreadSelector:@selector(readThread:)
                              toTarget:self
@@ -249,10 +254,13 @@ static const char *b64_decode(const char *in, int *outLen)
         }
 
         if (has && FD_ISSET(masterFD, &wfds)) {
+            unsigned total;
+            unsigned left;
+            const char *p;
             [writeLock lock];
-            unsigned total = (unsigned)[local length];
-            unsigned left = total;
-            const char *p = (const char *)[local bytes];
+            total = (unsigned)[local length];
+            left = total;
+            p = (const char *)[local bytes];
             while (left > 0) {
                 ssize_t n = write(masterFD, p, left);
                 if (n > 0) { p += n; left -= (unsigned)n; }
@@ -260,9 +268,8 @@ static const char *b64_decode(const char *in, int *outLen)
                 else break;
             }
             if (left < total)
-                [local replaceBytesInRange:NSMakeRange(0, total - left)
-                                 withBytes:NULL
-                                    length:0];
+                [local setData:[local subdataWithRange:
+                    NSMakeRange(total - left, left)]];
             localPending = left > 0;
             [writeLock unlock];
         }
@@ -376,7 +383,15 @@ static const char *b64_decode(const char *in, int *outLen)
 - (void)writeString:(NSString *)s
 {
     if (!s) return;
-    [self writeBytes:[s UTF8String] length:(int)[s lengthOfBytesUsingEncoding:NSUTF8StringEncoding]];
+#ifndef AQT_PUMA
+    [self writeBytes:[s UTF8String]
+              length:(int)[s lengthOfBytesUsingEncoding:NSUTF8StringEncoding]];
+#else
+    {
+        NSData *d = [s dataUsingEncoding:NSUTF8StringEncoding];
+        [self writeBytes:[d bytes] length:(int)[d length]];
+    }
+#endif
 }
 
 - (void)clearScreenAndScrollback
@@ -408,8 +423,12 @@ static const char *b64_decode(const char *in, int *outLen)
     if (!alive || masterFD < 0) return NO;
     fg = tcgetpgrp(masterFD);
     if (fg <= 0) return NO;
+#ifdef AQT_PUMA
+    sh = childPID;
+#else
     sh = getpgid(childPID);
     if (sh <= 0) sh = childPID;
+#endif
     return fg != sh;
 }
 
@@ -432,8 +451,12 @@ static const char *b64_decode(const char *in, int *outLen)
         titlePid = 0;
         return nil;
     }
+#ifdef AQT_PUMA
+    sh = childPID;
+#else
     sh = getpgid(childPID);
     if (sh <= 0) sh = childPID;
+#endif
     if (fg == sh) {
         [processTitleCache release];
         processTitleCache = nil;
@@ -456,8 +479,12 @@ static const char *b64_decode(const char *in, int *outLen)
         }
         pclose(fp);
         {
+#ifdef AQT_PUMA
+            NSString *t = AQTTrimString(s);
+#else
             NSString *t = [s stringByTrimmingCharactersInSet:
                 [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+#endif
             if ([t length]) {
                 NSRange sp = [t rangeOfString:@" "];
                 NSString *first = t;

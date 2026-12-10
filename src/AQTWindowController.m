@@ -25,16 +25,16 @@
 - (void)busyTick:(NSTimer *)t;
 - (void)updateBusyState;
 - (void)refreshAllTitles;
-- (void)closeSheetDidEnd:(NSAlert *)a returnCode:(int)code
+- (void)closeSheetDidEnd:(NSWindow *)sheet returnCode:(int)code
              contextInfo:(void *)ctx;
 - (void)finishWindowClose;
 - (void)closeTabWithConfirmation:(int)idx;
 - (BOOL)tabHasBusyProcess:(AQTTab *)tab;
-- (void)tabCloseSheetDidEnd:(NSAlert *)a returnCode:(int)code
+- (void)tabCloseSheetDidEnd:(NSWindow *)sheet returnCode:(int)code
                 contextInfo:(void *)ctx;
 - (void)closePendingTab;
 - (void)closeSplitPaneWithConfirmation:(AQTTerminalView *)pane;
-- (void)paneCloseSheetDidEnd:(NSAlert *)a returnCode:(int)code
+- (void)paneCloseSheetDidEnd:(NSWindow *)sheet returnCode:(int)code
                  contextInfo:(void *)ctx;
 - (void)closePendingPane;
 - (void)closeSplitPane:(AQTTerminalView *)pane;
@@ -96,6 +96,7 @@
 - (id)init
 {
     NSWindow *w;
+    NSString *themeName;
     NSRect frame = NSMakeRect(0, 0, 860, 540);
     w = [[NSWindow alloc] initWithContentRect:frame
         styleMask:(NSTitledWindowMask | NSClosableWindowMask |
@@ -132,9 +133,9 @@
     [[NSRunLoop currentRunLoop] addTimer:busyTimer forMode:NSEventTrackingRunLoopMode];
     tabs = [[NSMutableArray alloc] init];
     selectedIndex = -1;
-    theme = [[AQTTheme themeNamed:
-        ([[NSUserDefaults standardUserDefaults] stringForKey:@"AQTThemeName"]
-         ?: @"Light")] retain];
+    themeName = [[NSUserDefaults standardUserDefaults]
+        stringForKey:@"AQTThemeName"];
+    theme = [[AQTTheme themeNamed:(themeName ? themeName : @"Light")] retain];
     [self newTabAction];
     return self;
 }
@@ -236,15 +237,17 @@
 
 - (void)selectNextTab:(id)sender
 {
+    int n;
     (void)sender;
-    int n = (int)[tabs count];
+    n = (int)[tabs count];
     if (n > 1) [self showTabIndex:(selectedIndex + 1) % n];
 }
 
 - (void)selectPreviousTab:(id)sender
 {
+    int n;
     (void)sender;
-    int n = (int)[tabs count];
+    n = (int)[tabs count];
     if (n > 1) [self showTabIndex:(selectedIndex + n - 1) % n];
 }
 
@@ -268,7 +271,11 @@
 {
     NSRect cb = [contentView bounds];
     BOOL show = ([tabs count] > 1);
+#ifdef AQT_PUMA
+    show = YES;
+#else
     [tabBar setHidden:!show];
+#endif
     if (show) {
         [tabBar setFrame:NSMakeRect(0, cb.size.height - AQT_TAB_BAR_HEIGHT,
                                     cb.size.width, AQT_TAB_BAR_HEIGHT)];
@@ -549,26 +556,20 @@
     }
     pendingPane = [pane retain];
     paneCloseSheetVisible = YES;
-    {
-        NSAlert *a = [[[NSAlert alloc] init] autorelease];
-        [a setMessageText:@"Close split pane?"];
-        [a setInformativeText:
-            @"All processes in this pane will be terminated."];
-        [a addButtonWithTitle:@"Terminate"];
-        [a addButtonWithTitle:@"Cancel"];
-        [NSApp activateIgnoringOtherApps:YES];
-        [a beginSheetModalForWindow:[self window] modalDelegate:self
-            didEndSelector:@selector(paneCloseSheetDidEnd:returnCode:contextInfo:)
-            contextInfo:NULL];
-    }
+    [NSApp activateIgnoringOtherApps:YES];
+    NSBeginAlertSheet(@"Close split pane?", @"Terminate", @"Cancel", nil,
+        [self window], self,
+        @selector(paneCloseSheetDidEnd:returnCode:contextInfo:),
+        NULL, NULL,
+        @"All processes in this pane will be terminated.");
 }
 
-- (void)paneCloseSheetDidEnd:(NSAlert *)a returnCode:(int)code
+- (void)paneCloseSheetDidEnd:(NSWindow *)sheet returnCode:(int)code
                  contextInfo:(void *)ctx
 {
-    (void)a; (void)ctx;
+    (void)sheet; (void)ctx;
     paneCloseSheetVisible = NO;
-    if (code == NSAlertFirstButtonReturn) {
+    if (code == NSAlertDefaultReturn) {
         [self performSelector:@selector(closePendingPane)
                    withObject:nil afterDelay:0.0];
     } else {
@@ -949,28 +950,22 @@
     if (![[NSUserDefaults standardUserDefaults] boolForKey:@"AQTConfirmWindowClose"])
         return YES;
     if (![self hasBusyProcess]) return YES;
-    {
-        NSAlert *a = [[[NSAlert alloc] init] autorelease];
-        [a setMessageText:@"Close window?"];
-        [a setInformativeText:
-            @"All processes in this window will be terminated."];
-        [a addButtonWithTitle:@"Terminate"];
-        [a addButtonWithTitle:@"Cancel"];
-        closeSheetVisible = YES;
-        [NSApp activateIgnoringOtherApps:YES];
-        [a beginSheetModalForWindow:sender modalDelegate:self
-            didEndSelector:@selector(closeSheetDidEnd:returnCode:contextInfo:)
-            contextInfo:NULL];
-    }
+    closeSheetVisible = YES;
+    [NSApp activateIgnoringOtherApps:YES];
+    NSBeginAlertSheet(@"Close window?", @"Terminate", @"Cancel", nil,
+        sender, self,
+        @selector(closeSheetDidEnd:returnCode:contextInfo:),
+        NULL, NULL,
+        @"All processes in this window will be terminated.");
     return NO;
 }
 
-- (void)closeSheetDidEnd:(NSAlert *)a returnCode:(int)code
+- (void)closeSheetDidEnd:(NSWindow *)sheet returnCode:(int)code
              contextInfo:(void *)ctx
 {
-    (void)a; (void)ctx;
+    (void)sheet; (void)ctx;
     closeSheetVisible = NO;
-    if (code == NSAlertFirstButtonReturn) {
+    if (code == NSAlertDefaultReturn) {
         closeConfirmed = YES;
         [self performSelector:@selector(finishWindowClose)
                    withObject:nil afterDelay:0.0];
@@ -998,26 +993,20 @@
     if (tabCloseSheetVisible) return;
     pendingTabIndex = idx;
     tabCloseSheetVisible = YES;
-    {
-        NSAlert *a = [[[NSAlert alloc] init] autorelease];
-        [a setMessageText:@"Close tab?"];
-        [a setInformativeText:
-            @"All processes in this tab will be terminated."];
-        [a addButtonWithTitle:@"Terminate"];
-        [a addButtonWithTitle:@"Cancel"];
-        [NSApp activateIgnoringOtherApps:YES];
-        [a beginSheetModalForWindow:[self window] modalDelegate:self
-            didEndSelector:@selector(tabCloseSheetDidEnd:returnCode:contextInfo:)
-            contextInfo:NULL];
-    }
+    [NSApp activateIgnoringOtherApps:YES];
+    NSBeginAlertSheet(@"Close tab?", @"Terminate", @"Cancel", nil,
+        [self window], self,
+        @selector(tabCloseSheetDidEnd:returnCode:contextInfo:),
+        NULL, NULL,
+        @"All processes in this tab will be terminated.");
 }
 
-- (void)tabCloseSheetDidEnd:(NSAlert *)a returnCode:(int)code
+- (void)tabCloseSheetDidEnd:(NSWindow *)sheet returnCode:(int)code
                 contextInfo:(void *)ctx
 {
-    (void)a; (void)ctx;
+    (void)sheet; (void)ctx;
     tabCloseSheetVisible = NO;
-    if (code == NSAlertFirstButtonReturn) {
+    if (code == NSAlertDefaultReturn) {
         [self performSelector:@selector(closePendingTab)
                    withObject:nil afterDelay:0.0];
     } else {

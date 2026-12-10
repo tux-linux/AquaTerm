@@ -17,7 +17,7 @@ static NSMenuItem *add_item(NSMenu *m, NSString *title, SEL action,
 
 @interface AQTAppDelegate (Private)
 - (void)setThemeName:(NSString *)name;
-- (void)quitSheetDidEnd:(NSAlert *)a returnCode:(int)code
+- (void)quitSheetDidEnd:(NSWindow *)sheet returnCode:(int)code
             contextInfo:(void *)ctx;
 @end
 
@@ -47,11 +47,15 @@ static NSMenuItem *add_item(NSMenu *m, NSString *title, SEL action,
     NSMenuItem *item, *sub;
 
     mainMenu = [[NSMenu alloc] initWithTitle:@"AquaTerm"];
+#ifndef AQT_PUMA
     [mainMenu setValue:@"NSMainMenu" forKey:@"name"];
+#endif
     item = [[NSMenuItem alloc] initWithTitle:@"" action:nil keyEquivalent:@""];
     [mainMenu addItem:item];
     appMenu = [[NSMenu alloc] initWithTitle:@""];
+#ifndef AQT_PUMA
     [appMenu setValue:@"NSAppleMenu" forKey:@"name"];
+#endif
     add_item(appMenu, @"About AquaTerm", @selector(showAbout:), @"", 0, self);
     [appMenu addItem:[NSMenuItem separatorItem]];
     add_item(appMenu, [NSString stringWithFormat:@"Preferences%C", (unichar)0x2026],
@@ -65,6 +69,9 @@ static NSMenuItem *add_item(NSMenu *m, NSString *title, SEL action,
     [appMenu addItem:[NSMenuItem separatorItem]];
     add_item(appMenu, @"Quit AquaTerm", @selector(terminate:), @"q", NSCommandKeyMask, nil);
     [item setSubmenu:appMenu];
+#ifdef AQT_PUMA
+    [NSApp setAppleMenu:appMenu];
+#endif
     [appMenu release];
     [item release];
 
@@ -256,25 +263,21 @@ static NSMenuItem *add_item(NSMenu *m, NSString *title, SEL action,
     }
     if (quitSheetVisible) return NSTerminateCancel;
     {
-        NSAlert *a = [[[NSAlert alloc] init] autorelease];
-        [a setMessageText:@"Quit AquaTerm?"];
-        [a setInformativeText:
-            @"All running processes will be terminated."];
-        [a addButtonWithTitle:@"Terminate"];
-        [a addButtonWithTitle:@"Cancel"];
-        {
-            AQTWindowController *k = [self keyController];
-            NSWindow *w = k ? [k window] : nil;
-            if (w && [w isVisible]) {
-                [NSApp activateIgnoringOtherApps:YES];
-                quitSheetVisible = YES;
-                [a beginSheetModalForWindow:w modalDelegate:self
-                    didEndSelector:@selector(quitSheetDidEnd:returnCode:contextInfo:)
-                    contextInfo:NULL];
-                return NSTerminateLater;
-            }
+        AQTWindowController *k = [self keyController];
+        NSWindow *w = k ? [k window] : nil;
+        if (w && [w isVisible]) {
+            [NSApp activateIgnoringOtherApps:YES];
+            quitSheetVisible = YES;
+            NSBeginAlertSheet(@"Quit AquaTerm?", @"Terminate", @"Cancel", nil,
+                w, self,
+                @selector(quitSheetDidEnd:returnCode:contextInfo:),
+                NULL, NULL,
+                @"All running processes will be terminated.");
+            return NSTerminateLater;
         }
-        if ([a runModal] == NSAlertFirstButtonReturn) {
+        if (NSRunAlertPanel(@"Quit AquaTerm?",
+                @"All running processes will be terminated.",
+                @"Terminate", @"Cancel", nil) == NSAlertDefaultReturn) {
             quitting = YES;
             return NSTerminateNow;
         }
@@ -282,12 +285,12 @@ static NSMenuItem *add_item(NSMenu *m, NSString *title, SEL action,
     }
 }
 
-- (void)quitSheetDidEnd:(NSAlert *)a returnCode:(int)code
+- (void)quitSheetDidEnd:(NSWindow *)sheet returnCode:(int)code
             contextInfo:(void *)ctx
 {
-    (void)a; (void)ctx;
+    (void)sheet; (void)ctx;
     quitSheetVisible = NO;
-    if (code == NSAlertFirstButtonReturn) {
+    if (code == NSAlertDefaultReturn) {
         quitting = YES;
         [NSApp replyToApplicationShouldTerminate:YES];
     } else {
@@ -423,19 +426,15 @@ static NSMenuItem *add_item(NSMenu *m, NSString *title, SEL action,
 
 - (void)showHelp:(id)sender
 {
-    NSAlert *a;
     (void)sender;
-    a = [[[NSAlert alloc] init] autorelease];
-    [a setMessageText:@"AquaTerm"];
-    [a setInformativeText:@"A native Cocoa terminal for Mac OS X Tiger.\n\n"
+    NSRunAlertPanel(@"AquaTerm", @"%@", @"OK", nil, nil,
+        @"A native Cocoa terminal for Mac OS X Tiger.\n\n"
         @"Cmd+T new tab, Cmd+D split left/right, Cmd+Shift+D split top/bottom, "
         @"Cmd+W close pane or tab, Cmd+1..9 select tab, "
         @"Cmd+Option+Left/Right focus panes, Cmd+= / Cmd+- change font size, "
         @"Cmd+K clear scrollback.\n\n"
         @"Mouse reporting, bracketed paste, 256-color and 24-bit color, "
-        @"OSC 8 links (Cmd+click), OSC 52 clipboard and scrollback are supported."];
-    [a addButtonWithTitle:@"OK"];
-    [a runModal];
+        @"OSC 8 links (Cmd+click), OSC 52 clipboard and scrollback are supported.");
 }
 
 - (void)runDemo

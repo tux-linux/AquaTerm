@@ -1,4 +1,5 @@
 #import "AQTTheme.h"
+#import "AQTCompat.h"
 
 static NSColor *rgb(float r, float g, float b)
 {
@@ -12,8 +13,12 @@ static NSColor *rgb255(float r, float g, float b)
 
 static NSString *trim(NSString *s)
 {
+#ifdef AQT_PUMA
+    return AQTTrimString(s);
+#else
     return [s stringByTrimmingCharactersInSet:
         [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+#endif
 }
 
 static NSColor *parse_color(NSString *s)
@@ -57,17 +62,33 @@ static NSMutableDictionary *gThemeCache = nil;
 
 + (NSString *)themesDirectory
 {
-    NSArray *paths = NSSearchPathForDirectoriesInDomains(
-        NSApplicationSupportDirectory, NSUserDomainMask, YES);
     NSString *base;
     NSString *appDir;
     NSString *themes;
     NSFileManager *fm = [NSFileManager defaultManager];
 
-    if ([paths count] > 0)
-        base = [paths objectAtIndex:0];
-    else
-        base = [@"~/Library/Application Support" stringByExpandingTildeInPath];
+#ifdef AQT_PUMA
+    {
+        NSArray *paths = NSSearchPathForDirectoriesInDomains(
+            NSLibraryDirectory, NSUserDomainMask, YES);
+        if ([paths count] > 0)
+            base = [[paths objectAtIndex:0]
+                stringByAppendingPathComponent:@"Application Support"];
+        else
+            base = [@"~/Library/Application Support"
+                stringByExpandingTildeInPath];
+    }
+#else
+    {
+        NSArray *paths = NSSearchPathForDirectoriesInDomains(
+            NSApplicationSupportDirectory, NSUserDomainMask, YES);
+        if ([paths count] > 0)
+            base = [paths objectAtIndex:0];
+        else
+            base = [@"~/Library/Application Support"
+                stringByExpandingTildeInPath];
+    }
+#endif
 
     appDir = [base stringByAppendingPathComponent:@"AquaTerm"];
     themes = [appDir stringByAppendingPathComponent:@"Themes"];

@@ -1,5 +1,7 @@
 #import "AQTTabBarView.h"
+#ifndef AQT_PUMA
 #import <Carbon/Carbon.h>
+#endif
 
 static NSString *ellipsis_string(void)
 {
@@ -33,6 +35,21 @@ static void fill_vgradient_color(NSRect r,
         NSRectFill(NSMakeRect(r.origin.x, r.origin.y + y, r.size.width, 1));
     }
 }
+
+#ifdef AQT_PUMA
+static void fill_puma_metal(NSRect r)
+{
+    int y;
+    int h = (int)r.size.height;
+    fill_vgradient_color(r, 0.82f, 0.82f, 0.84f, 0.62f, 0.62f, 0.64f);
+    for (y = 0; y < h; y += 2) {
+        [[NSColor colorWithCalibratedWhite:1.0f alpha:0.045f] set];
+        NSRectFill(NSMakeRect(r.origin.x, r.origin.y + y, r.size.width, 1.0f));
+    }
+    [[NSColor colorWithCalibratedWhite:0.35f alpha:0.35f] set];
+    NSRectFill(NSMakeRect(r.origin.x, r.origin.y + 1.0f, r.size.width, 1.0f));
+}
+#endif
 
 static NSBezierPath *top_rounded_path(NSRect r, float radius)
 {
@@ -126,6 +143,9 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
     float h = NSHeight(b);
     int i;
 
+#ifdef AQT_PUMA
+    fill_puma_metal(b);
+#else
     {
         NSGraphicsContext *gc = [NSGraphicsContext currentContext];
         CGContextRef cg = gc ? (CGContextRef)[gc graphicsPort] : NULL;
@@ -145,6 +165,7 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
             NSRectFill(b);
         }
     }
+#endif
     [[NSColor colorWithCalibratedWhite:0.95f alpha:0.75f] set];
     NSRectFillUsingOperation(NSMakeRect(0, h - 1.0f, NSWidth(b), 1.0f),
                              NSCompositeSourceOver);
