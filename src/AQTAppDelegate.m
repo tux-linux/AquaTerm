@@ -428,7 +428,7 @@ static NSMenuItem *add_item(NSMenu *m, NSString *title, SEL action,
 {
     (void)sender;
     NSRunAlertPanel(@"AquaTerm", @"%@", @"OK", nil, nil,
-        @"A native Cocoa terminal for Mac OS X Tiger.\n\n"
+        @"A native Cocoa terminal for Mac OS X Tiger and Puma.\n\n"
         @"Cmd+T new tab, Cmd+D split left/right, Cmd+Shift+D split top/bottom, "
         @"Cmd+W close pane or tab, Cmd+1..9 select tab, "
         @"Cmd+Option+Left/Right focus panes, Cmd+= / Cmd+- change font size, "
@@ -443,7 +443,7 @@ static NSMenuItem *add_item(NSMenu *m, NSString *title, SEL action,
     AQTTerminalView *v = [wc activePane];
     [v sendString:
         @"clear; printf '\\033[1;36m  AquaTerm\\033[0m  "
-        @"\\033[1m- native Cocoa terminal for Mac OS X Tiger\\033[0m\\n\\n'; "
+        @"\\033[1m- native Cocoa terminal for Mac OS X\\033[0m\\n\\n'; "
         @"printf '  \\033[33mtabs\\033[0m | \\033[33msplits\\033[0m | "
         @"256 / 16m colors | mouse | scrollback\\n\\n'; "
         @"ls -G /System/Library/Frameworks | head -22\n"];

@@ -1,6 +1,11 @@
 # AquaTerm
 
-A native Cocoa terminal for **Mac OS X 10.4 Tiger** on PowerPC.
+A native Cocoa terminal for **Mac OS X 10.4 Tiger** and **Mac OS X 10.1
+Puma** on PowerPC.
+
+Tiger is the primary target. The 10.1 Puma build is an experimental
+compatibility build: it is expected to work, but it may not be perfect and can
+have performance issues, especially with heavy output or large windows.
 
 AquaTerm is written in plain Objective-C 1.0 and C. It does not use Python,
 Swift, ARC, garbage collection, or modern-only AppKit APIs. The terminal
@@ -11,10 +16,11 @@ menus, and preferences are AppKit.
 
 ## Features
 
-- Aqua-style tabbed window with a real HIToolbox metal tab strip, close
-  buttons, and `+`. The tab strip hides automatically when there is only one
-  tab. Inactive tabs fade into the metal at the bottom; the selected tab stays
-  solid and connects to the content.
+- Aqua-style tabbed window with close buttons and **Cmd+T** new tabs. On
+  Tiger, a real HIToolbox metal tab strip hides automatically when there is
+  only one tab; inactive tabs fade into the metal and the selected tab stays
+  solid and connects to the content. On Puma, the native `NSTabView` tab
+  strip is used.
 - Split panes (left/right and top/bottom) inside each tab. Splitting in the
   same direction adds a pane to the existing split and make all panes equal
   (2, 3, 4, …); a different direction nests a new split.
@@ -77,16 +83,25 @@ events and nvim responds.
 
 Requirements:
 
-- Mac OS X 10.4.11 (PowerPC tested).
-- Xcode 2.5 / gcc 4.0.1.
-- The `MacOSX10.4u.sdk`.
+- Mac OS X 10.4.11 (PowerPC) for the Tiger build.
+- Mac OS X 10.1 (PowerPC) for the Puma build.
+- Tiger build: Xcode 2.5 / gcc 4.0.1 and the `MacOSX10.4u.sdk`.
+- Puma build: the system gcc that ships with 10.1; build on the 10.1 machine.
+
+The build script selects the target:
 
 ```sh
-./build.sh
+./build.sh          # Tiger / 10.4 (default)
+./build.sh 10.4     # Tiger / 10.4
+./build.sh 10.1     # Puma / 10.1
 open build/AquaTerm.app
 ```
 
-If the SDK is not at the default location:
+The default with no argument is the Tiger build, so a plain `./build.sh` on
+the Tiger machine keeps working as before. The 10.1 target uses the same
+sources with `AQT_PUMA` enabled.
+
+For a Tiger build with the SDK in another location:
 
 ```sh
 SDK=/path/to/MacOSX10.4u.sdk ./build.sh
@@ -94,6 +109,10 @@ SDK=/path/to/MacOSX10.4u.sdk ./build.sh
 
 `build.sh` produces `build/AquaTerm.app`. Keep it anywhere; it is a normal
 double-clickable application bundle. Copy it to `/Applications` if desired.
+
+The Puma build is a compatibility port, not a universal binary. It is
+expected to be imperfect and may be slower than the Tiger build on the same
+hardware, particularly during heavy terminal output.
 
 ### Demo mode
 
@@ -141,11 +160,15 @@ scrollbar on the right scrolls the scrollback; Shift+PageUp/PageDown also work.
 
 ## Screenshots
 
+The first three rows are from the Tiger 10.4 build; the last row shows the
+Puma 10.1 build.
+
 | | |
 | --- | --- |
 | ![Light](screenshots/light.png) | ![Dark](screenshots/dark.png) |
 | ![256 colors](screenshots/colors.png) | ![Split panes](screenshots/splits.png) |
 | ![One tab](screenshots/one-tab.png) | ![Preferences](screenshots/preferences.png) |
+| ![Puma 10.1](screenshots/puma-light.png) | ![Puma 10.1 colors](screenshots/puma-colors.png) |
 
 ## Custom themes
 
@@ -216,7 +239,9 @@ Expected output ends with `ALL TESTS PASSED`.
 
 ## Limitations
 
-- Tiger only; no attempt is made to support 10.5+ as a minimum target.
+- Tiger is the primary target; no attempt is made to support 10.5+ as a
+  minimum target. The 10.1 Puma build is an experimental compatibility build
+  and may be less polished or slower.
 - No tab reordering, torn-off tabs, or native Tiger full-screen mode.
 - Pane drag rearranges panes within the current tab by swapping sessions;
   it does not move tabs between windows or reorder tabs.
@@ -232,8 +257,8 @@ This project was made with **AI assistance**. The implementation, debugging,
 and documentation were produced with **DeepSeek V4.1 Flash 1017** running in
 the [OpenCode](https://opencode.ai) coding agent, under human direction,
 design feedback, testing, and review. The terminal core, AppKit UI, and
-Tiger-specific workarounds were iterated against a real PowerPC Mac OS X
-10.4.11 machine.
+Tiger/Puma workarounds were iterated against real PowerPC Mac OS X 10.4.11 and
+10.1 machines.
 
 ## Layout
 
@@ -245,13 +270,15 @@ src/AQTSession.h/.m           forkpty, reader thread, main-thread dispatch
 src/AQTTerminalView.h/.m      custom renderer, input, mouse, selection, IME
 src/AQTWindowController.h/.m  tabs, split trees, focus, theme application
 src/AQTTabBarView.h/.m        Aqua tab strip
+src/AQTNativeTabBar.h/.m      native Puma tab strip
+src/AQTCompat.h/.m            10.1 compatibility helpers
 src/AQTSplitView.h/.m         split divider styling and constraints
 src/AQTTheme.h/.m             Light/Dark palettes and color resolution
 src/AQTPreferencesController.h/.m  preferences panel
 src/AQTAppDelegate.h/.m       menus, windows, demo sequence
 src/main.m                    app startup, defaults, NSApplication run loop
 Info.plist                    bundle metadata
-build.sh                      gcc build script
+build.sh                      unified Tiger/Puma build script
 tests/vt_test.c               standalone parser/screen tests
 themes/Midnight Aqua.theme    sample custom theme
 ```

@@ -264,7 +264,11 @@ These are real issues encountered while building on 10.4.11:
 
 ## Build
 
-`build.sh` compiles every `.m` and `.c` file directly with gcc:
+`build.sh` takes the target OS version. With no argument it builds Tiger:
+`./build.sh` and `./build.sh 10.4` are the Tiger build; `./build.sh 10.1`
+builds the Puma compatibility target with `AQT_PUMA` enabled.
+
+The Tiger build compiles every `.m` and `.c` file directly with gcc:
 
 ```sh
 gcc -O2 -g -Wall -Wno-unused-parameter -fno-strict-aliasing \
@@ -273,6 +277,10 @@ gcc -O2 -g -Wall -Wno-unused-parameter -fno-strict-aliasing \
     -framework Cocoa -framework Carbon \
     -o build/AquaTerm.app/Contents/MacOS/AquaTerm ...
 ```
+
+The 10.1 build runs on a 10.1 system with its system compiler and does not
+use the 10.4 SDK. It is expected to be less polished and slower than the
+Tiger build.
 
 It writes `Info.plist` and `PkgInfo` into the bundle. The resulting app is a
 normal double-clickable `.app`.
