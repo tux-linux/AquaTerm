@@ -5,32 +5,6 @@
 #import "AQTTheme.h"
 #ifdef AQT_PUMA
 #import "AQTNativeTabBar.h"
-
-@interface AQTEdgeView : NSView {
-    NSColor *color;
-}
-- (id)initWithFrame:(NSRect)r color:(NSColor *)c;
-@end
-
-@implementation AQTEdgeView
-- (id)initWithFrame:(NSRect)r color:(NSColor *)c
-{
-    self = [super initWithFrame:r];
-    if (self) color = [c retain];
-    return self;
-}
-- (void)dealloc
-{
-    [color release];
-    [super dealloc];
-}
-- (void)drawRect:(NSRect)r
-{
-    [color set];
-    NSRectFill(r);
-}
-@end
-
 #endif
 #import <stdlib.h>
 
@@ -161,19 +135,7 @@
                    [contentView bounds].size.height - AQT_TAB_BAR_HEIGHT)];
     [container setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
     [contentView addSubview:container];
-#ifdef AQT_PUMA
-    leftEdge = [[AQTEdgeView alloc] initWithFrame:NSZeroRect
-        color:[NSColor colorWithCalibratedRed:0.46f green:0.56f blue:0.70f
-                                        alpha:0.85f]];
-    rightEdge = [[AQTEdgeView alloc] initWithFrame:NSZeroRect
-        color:[NSColor colorWithCalibratedRed:0.46f green:0.56f blue:0.70f
-                                        alpha:0.85f]];
-    bottomShadow = [[AQTEdgeView alloc] initWithFrame:NSZeroRect
-        color:[NSColor colorWithCalibratedWhite:0.0f alpha:0.16f]];
-    [contentView addSubview:leftEdge];
-    [contentView addSubview:rightEdge];
-    [contentView addSubview:bottomShadow];
-#endif
+
     busyState = NO;
     busyTimer = [[NSTimer timerWithTimeInterval:0.6
         target:self selector:@selector(busyTick:) userInfo:nil repeats:YES] retain];
@@ -198,11 +160,6 @@
     [contentView release];
     [theme release];
     [pendingPane release];
-#ifdef AQT_PUMA
-    [leftEdge release];
-    [rightEdge release];
-    [bottomShadow release];
-#endif
     [super dealloc];
 }
 
@@ -332,29 +289,17 @@
     if (show) {
 #ifdef AQT_PUMA
         {
+            float pad = 10.0f;
+            float tabY = cb.size.height - pad - AQT_TAB_BAR_HEIGHT;
+            float h = tabY - pad;
+            float innerW = cb.size.width - 2.0f * pad;
             NSRect cr;
-            float topPad = 5.0f;
-            float bottomPad = 5.0f;
-            float tabY = cb.size.height - topPad - AQT_TAB_BAR_HEIGHT;
-            float h = tabY - bottomPad;
-            [tabBar setFrame:NSMakeRect(0, tabY, cb.size.width,
-                                        AQT_TAB_BAR_HEIGHT)];
+            [tabBar setFrame:NSMakeRect(pad, tabY, innerW, AQT_TAB_BAR_HEIGHT)];
             cr = [(AQTNativeTabBar *)tabBar contentRect];
-            [container setFrame:NSMakeRect(NSMinX(cr), bottomPad,
+            [container setFrame:NSMakeRect(NSMinX(cr), pad,
                                            NSWidth(cr), h)];
             [container removeFromSuperview];
             [contentView addSubview:container];
-            [leftEdge setFrame:NSMakeRect(NSMinX(cr) - 1.0f, bottomPad,
-                                           1.0f, h)];
-            [rightEdge setFrame:NSMakeRect(NSMaxX(cr), bottomPad, 1.0f, h)];
-            [bottomShadow setFrame:NSMakeRect(NSMinX(cr), bottomPad - 1.0f,
-                                               NSWidth(cr), 1.0f)];
-            [leftEdge removeFromSuperview];
-            [rightEdge removeFromSuperview];
-            [bottomShadow removeFromSuperview];
-            [contentView addSubview:leftEdge];
-            [contentView addSubview:rightEdge];
-            [contentView addSubview:bottomShadow];
         }
 #else
         [tabBar setFrame:NSMakeRect(0, cb.size.height - AQT_TAB_BAR_HEIGHT,
@@ -364,10 +309,6 @@
 #endif
     } else {
         [container setFrame:cb];
-#ifdef AQT_PUMA
-        [leftEdge removeFromSuperview];
-        [rightEdge removeFromSuperview];
-#endif
     }
 }
 

@@ -182,14 +182,14 @@
     first = *(NSRect *)((char *)[items objectAtIndex:0] + 0x30);
     last = *(NSRect *)((char *)[items lastObject] + 0x30);
     if (NSMinX(first) > 0.0f) {
-        fill = NSMakeRect(0.0f, NSMinY(first), NSMinX(first),
-                          NSHeight(first));
+        fill = NSMakeRect(0.0f, 0.0f, NSMinX(first),
+                          NSHeight([self bounds]) - 1.0f);
         NSDrawWindowBackground(fill);
     }
     if (NSMaxX(last) < NSWidth([self bounds])) {
-        fill = NSMakeRect(NSMaxX(last), NSMinY(last),
+        fill = NSMakeRect(NSMaxX(last), 0.0f,
                           NSWidth([self bounds]) - NSMaxX(last),
-                          NSHeight(last));
+                          NSHeight([self bounds]) - 1.0f);
         NSDrawWindowBackground(fill);
     }
 }
