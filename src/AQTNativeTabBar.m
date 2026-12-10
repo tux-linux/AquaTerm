@@ -191,6 +191,8 @@
     NSRect first;
     NSRect last;
     NSRect fill;
+    NSRect cr;
+    float x, y;
     [super drawRect:r];
     items = [self tabViewItems];
     if ([items count] < 1) return;
@@ -206,6 +208,28 @@
                           NSWidth([self bounds]) - NSMaxX(last),
                           NSHeight([self bounds]) - 1.0f);
         NSDrawWindowBackground(fill);
+    }
+
+    /* Extend the native tab-strip shadow across the content width, including
+       the vertical scroller.  The native NSTabView only draws this shadow
+       beneath the tab items. */
+    cr = [self contentRect];
+    x = NSMaxX(last);
+    if (x < NSMinX(cr)) x = NSMinX(cr);
+    if (x < NSMaxX(cr)) {
+        if ([self isFlipped]) {
+            y = NSMinY(cr) - 2.0f;
+            [[NSColor colorWithCalibratedWhite:0.424f alpha:1.0f] set];
+            NSRectFill(NSMakeRect(x, y, NSMaxX(cr) - x, 1.0f));
+            [[NSColor colorWithCalibratedWhite:0.714f alpha:1.0f] set];
+            NSRectFill(NSMakeRect(x, y + 1.0f, NSMaxX(cr) - x, 1.0f));
+        } else {
+            y = NSMaxY(cr);
+            [[NSColor colorWithCalibratedWhite:0.714f alpha:1.0f] set];
+            NSRectFill(NSMakeRect(x, y, NSMaxX(cr) - x, 1.0f));
+            [[NSColor colorWithCalibratedWhite:0.424f alpha:1.0f] set];
+            NSRectFill(NSMakeRect(x, y + 1.0f, NSMaxX(cr) - x, 1.0f));
+        }
     }
 }
 
