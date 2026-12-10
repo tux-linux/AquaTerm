@@ -168,8 +168,11 @@
     rightEdge = [[AQTEdgeView alloc] initWithFrame:NSZeroRect
         color:[NSColor colorWithCalibratedRed:0.46f green:0.56f blue:0.70f
                                         alpha:0.85f]];
+    bottomShadow = [[AQTEdgeView alloc] initWithFrame:NSZeroRect
+        color:[NSColor colorWithCalibratedWhite:0.0f alpha:0.16f]];
     [contentView addSubview:leftEdge];
     [contentView addSubview:rightEdge];
+    [contentView addSubview:bottomShadow];
 #endif
     busyState = NO;
     busyTimer = [[NSTimer timerWithTimeInterval:0.6
@@ -198,6 +201,7 @@
 #ifdef AQT_PUMA
     [leftEdge release];
     [rightEdge release];
+    [bottomShadow release];
 #endif
     [super dealloc];
 }
@@ -336,15 +340,21 @@
             [tabBar setFrame:NSMakeRect(0, tabY, cb.size.width,
                                         AQT_TAB_BAR_HEIGHT)];
             cr = [(AQTNativeTabBar *)tabBar contentRect];
-            [container setFrame:NSMakeRect(NSMinX(cr), 0, NSWidth(cr), h)];
+            [container setFrame:NSMakeRect(NSMinX(cr), bottomPad,
+                                           NSWidth(cr), h)];
             [container removeFromSuperview];
             [contentView addSubview:container];
-            [leftEdge setFrame:NSMakeRect(NSMinX(cr) - 1.0f, 0, 1.0f, h)];
-            [rightEdge setFrame:NSMakeRect(NSMaxX(cr), 0, 1.0f, h)];
+            [leftEdge setFrame:NSMakeRect(NSMinX(cr) - 1.0f, bottomPad,
+                                           1.0f, h)];
+            [rightEdge setFrame:NSMakeRect(NSMaxX(cr), bottomPad, 1.0f, h)];
+            [bottomShadow setFrame:NSMakeRect(NSMinX(cr), bottomPad - 1.0f,
+                                               NSWidth(cr), 1.0f)];
             [leftEdge removeFromSuperview];
             [rightEdge removeFromSuperview];
+            [bottomShadow removeFromSuperview];
             [contentView addSubview:leftEdge];
             [contentView addSubview:rightEdge];
+            [contentView addSubview:bottomShadow];
         }
 #else
         [tabBar setFrame:NSMakeRect(0, cb.size.height - AQT_TAB_BAR_HEIGHT,

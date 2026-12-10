@@ -59,7 +59,7 @@
     inset = NSMinX(r) - NSMinX(tabRect);
     if (inset < 4.0f) inset = 4.0f;
     closeRect = NSMakeRect(NSMaxX(tabRect) - inset - 9.5f,
-                           NSMidY(tabRect) - 6.0f, 12.0f, 12.0f);
+                           NSMidY(r) - 6.0f, 12.0f, 12.0f);
     c = ([self tabState] == NSSelectedTab)
         ? [NSColor colorWithCalibratedRed:0.05f green:0.16f blue:0.48f alpha:1.0f]
         : [NSColor darkGrayColor];

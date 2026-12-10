@@ -29,7 +29,7 @@
     NSView *container;
     id tabBar;
 #ifdef AQT_PUMA
-    NSView *leftEdge, *rightEdge;
+    NSView *leftEdge, *rightEdge, *bottomShadow;
 #endif
     NSMutableArray *tabs;
     int selectedIndex;
