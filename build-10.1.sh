@@ -30,6 +30,7 @@ $CC $CFLAGS $INCLUDES \
     src/AQTTerminalView.m \
     src/AQTSession.m \
     src/AQTTabBarView.m \
+    src/AQTNativeTabBar.m \
     src/AQTSplitView.m \
     src/AQTTheme.m \
     src/AQTScreen.c \

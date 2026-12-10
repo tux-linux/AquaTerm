@@ -3,6 +3,25 @@
 #import "AQTSplitView.h"
 #import "AQTSession.h"
 #import "AQTTheme.h"
+#ifdef AQT_PUMA
+#import "AQTNativeTabBar.h"
+
+static NSImage *puma_plus_image(void)
+{
+    NSImage *img = [[[NSImage alloc] initWithSize:NSMakeSize(7.0f, 7.0f)]
+        autorelease];
+    [img lockFocus];
+    [[NSColor blackColor] set];
+    [NSBezierPath setDefaultLineWidth:1.2f];
+    [NSBezierPath strokeLineFromPoint:NSMakePoint(1.0f, 3.5f)
+                              toPoint:NSMakePoint(6.0f, 3.5f)];
+    [NSBezierPath strokeLineFromPoint:NSMakePoint(3.5f, 1.0f)
+                              toPoint:NSMakePoint(3.5f, 6.0f)];
+    [NSBezierPath setDefaultLineWidth:1.0f];
+    [img unlockFocus];
+    return img;
+}
+#endif
 #import <stdlib.h>
 
 @interface AQTWindowController (Private)
@@ -115,9 +134,15 @@
     [w setReleasedWhenClosed:NO];
     contentView = [[NSView alloc] initWithFrame:frame];
     [w setContentView:contentView];
+#ifdef AQT_PUMA
+    tabBar = [[AQTNativeTabBar alloc] initWithFrame:
+        NSMakeRect(0, [contentView bounds].size.height - AQT_TAB_BAR_HEIGHT,
+                   [contentView bounds].size.width, AQT_TAB_BAR_HEIGHT)];
+#else
     tabBar = [[AQTTabBarView alloc] initWithFrame:
         NSMakeRect(0, [contentView bounds].size.height - AQT_TAB_BAR_HEIGHT,
                    [contentView bounds].size.width, AQT_TAB_BAR_HEIGHT)];
+#endif
     [tabBar setAutoresizingMask:(NSViewWidthSizable | NSViewMinYMargin)];
     [tabBar setDelegate:self];
     [contentView addSubview:tabBar];
@@ -126,6 +151,20 @@
                    [contentView bounds].size.height - AQT_TAB_BAR_HEIGHT)];
     [container setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
     [contentView addSubview:container];
+#ifdef AQT_PUMA
+    plusButton = [[NSButton alloc] initWithFrame:
+        NSMakeRect(0, 0, 16, 16)];
+    [plusButton setBezelStyle:NSCircularBezelStyle];
+    [plusButton setButtonType:NSMomentaryPushButton];
+    [[plusButton cell] setControlSize:NSSmallControlSize];
+    [plusButton setTitle:@""];
+    [plusButton setImage:puma_plus_image()];
+    [plusButton setImagePosition:NSImageOnly];
+    [plusButton setTarget:self];
+    [plusButton setAction:@selector(newTab:)];
+    [plusButton setAutoresizingMask:(NSViewMinXMargin | NSViewMinYMargin)];
+    [contentView addSubview:plusButton];
+#endif
     busyState = NO;
     busyTimer = [[NSTimer timerWithTimeInterval:0.6
         target:self selector:@selector(busyTick:) userInfo:nil repeats:YES] retain];
@@ -150,6 +189,7 @@
     [contentView release];
     [theme release];
     [pendingPane release];
+    [plusButton release];
     [super dealloc];
 }
 
@@ -279,11 +319,29 @@
     if (show) {
         [tabBar setFrame:NSMakeRect(0, cb.size.height - AQT_TAB_BAR_HEIGHT,
                                     cb.size.width, AQT_TAB_BAR_HEIGHT)];
+#ifdef AQT_PUMA
+        {
+            NSRect cr = [(AQTNativeTabBar *)tabBar contentRect];
+            [container setFrame:NSMakeRect(NSMinX(cr), 0, NSWidth(cr),
+                                           cb.size.height - AQT_TAB_BAR_HEIGHT)];
+        }
+#else
         [container setFrame:NSMakeRect(0, 0, cb.size.width,
                                        cb.size.height - AQT_TAB_BAR_HEIGHT)];
+#endif
     } else {
         [container setFrame:cb];
     }
+#ifdef AQT_PUMA
+    if (show) {
+        if ([plusButton superview] != contentView)
+            [contentView addSubview:plusButton];
+        [plusButton setFrame:NSMakeRect(cb.size.width - 26.0f,
+                                        cb.size.height - 22.0f, 16.0f, 16.0f)];
+    } else {
+        [plusButton removeFromSuperview];
+    }
+#endif
 }
 
 

@@ -27,7 +27,8 @@
     <AQTTabBarDelegate, AQTTerminalViewDelegate> {
     NSView *contentView;
     NSView *container;
-    AQTTabBarView *tabBar;
+    id tabBar;
+    id plusButton;
     NSMutableArray *tabs;
     int selectedIndex;
     AQTTheme *theme;

@@ -8,7 +8,11 @@
 - (void)tabBarDidRequestNewTab:(AQTTabBarView *)bar;
 @end
 
+#ifdef AQT_PUMA
+#define AQT_TAB_BAR_HEIGHT 32.0f
+#else
 #define AQT_TAB_BAR_HEIGHT 26.0f
+#endif
 
 @interface AQTTabBarView : NSView {
     NSArray *titles;
