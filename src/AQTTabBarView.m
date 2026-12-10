@@ -184,10 +184,17 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
 
         [NSGraphicsContext saveGraphicsState];
         [path addClip];
+#ifdef AQT_PUMA
+        if (sel)
+            fill_vgradient_color(r, 0.48f, 0.73f, 1.00f, 0.10f, 0.36f, 0.88f);
+        else
+            fill_vgradient_color(r, 0.90f, 0.90f, 0.91f, 0.66f, 0.66f, 0.68f);
+#else
         if (sel)
             fill_vgradient_color(r, 0.99f, 1.00f, 1.00f, 0.89f, 0.93f, 0.98f);
         else
             fill_vgradient_color(r, 0.84f, 0.84f, 0.85f, 0.56f, 0.56f, 0.56f);
+#endif
 
         [[NSColor colorWithCalibratedWhite:1.0f alpha:(sel ? 0.85f : 0.35f)] set];
         NSRectFillUsingOperation(NSMakeRect(r.origin.x + 1.0f,
@@ -206,7 +213,15 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
         }
         [NSGraphicsContext restoreGraphicsState];
 
+#ifdef AQT_PUMA
+        if (sel)
+            [[NSColor colorWithCalibratedRed:0.08f green:0.28f blue:0.72f
+                                       alpha:1.0f] set];
+        else
+            [[NSColor colorWithCalibratedWhite:0.50f alpha:1.0f] set];
+#else
         [[NSColor colorWithCalibratedWhite:(sel ? 0.42f : 0.56f) alpha:1.0f] set];
+#endif
         [path setLineWidth:1.0f];
         [path stroke];
 
@@ -232,8 +247,13 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
             NSDictionary *attrs = [NSDictionary dictionaryWithObjectsAndKeys:
                 (sel ? [NSFont boldSystemFontOfSize:11.0f]
                      : [NSFont systemFontOfSize:11.0f]), NSFontAttributeName,
+#ifdef AQT_PUMA
+                (sel ? [NSColor whiteColor]
+                     : [NSColor colorWithCalibratedWhite:0.22f alpha:1.0f]),
+#else
                 (sel ? [NSColor blackColor]
                      : [NSColor colorWithCalibratedWhite:0.24f alpha:1.0f]),
+#endif
                 NSForegroundColorAttributeName, nil];
             float tx = r.origin.x + 9.0f;
             float avail = r.size.width - 30.0f;
@@ -252,8 +272,13 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
 
         {
             NSRect cr = closeRects[i];
+#ifdef AQT_PUMA
+            [[NSColor colorWithCalibratedWhite:(sel ? 1.0f : 0.46f)
+                                        alpha:(sel ? 0.9f : 1.0f)] set];
+#else
             [[NSColor colorWithCalibratedWhite:(sel ? 0.34f : 0.52f)
                                         alpha:1.0f] set];
+#endif
             [NSBezierPath setDefaultLineWidth:1.2f];
             [NSBezierPath strokeLineFromPoint:NSMakePoint(cr.origin.x + 3.5f, cr.origin.y + 2.5f)
                                       toPoint:NSMakePoint(cr.origin.x + 8.5f, cr.origin.y + 9.0f)];
@@ -264,6 +289,30 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
     }
 
     {
+#ifdef AQT_PUMA
+        NSRect pr = NSMakeRect(NSMidX(plusRect) - 8.0f,
+                               NSMidY(plusRect) - 8.0f, 16.0f, 16.0f);
+        NSBezierPath *p = [NSBezierPath bezierPathWithOvalInRect:pr];
+        [NSGraphicsContext saveGraphicsState];
+        [p addClip];
+        fill_vgradient_color(pr, 0.58f, 0.80f, 1.00f, 0.06f, 0.32f, 0.86f);
+        [[NSColor colorWithCalibratedWhite:1.0f alpha:0.45f] set];
+        NSRectFill(NSMakeRect(pr.origin.x + 4.0f,
+                              pr.origin.y + pr.size.height - 4.0f,
+                              pr.size.width - 8.0f, 1.0f));
+        [NSGraphicsContext restoreGraphicsState];
+        [[NSColor colorWithCalibratedRed:0.04f green:0.22f blue:0.62f
+                                   alpha:1.0f] set];
+        [p setLineWidth:1.0f];
+        [p stroke];
+        [[NSColor whiteColor] set];
+        [NSBezierPath setDefaultLineWidth:1.6f];
+        [NSBezierPath strokeLineFromPoint:NSMakePoint(NSMidX(pr) - 3.0f, NSMidY(pr))
+                                  toPoint:NSMakePoint(NSMidX(pr) + 3.0f, NSMidY(pr))];
+        [NSBezierPath strokeLineFromPoint:NSMakePoint(NSMidX(pr), NSMidY(pr) - 3.0f)
+                                  toPoint:NSMakePoint(NSMidX(pr), NSMidY(pr) + 3.0f)];
+        [NSBezierPath setDefaultLineWidth:1.0f];
+#else
         NSBezierPath *p = top_rounded_path(plusRect, 6.5f);
         [NSGraphicsContext saveGraphicsState];
         [p addClip];
@@ -279,6 +328,7 @@ static NSBezierPath *top_rounded_path(NSRect r, float radius)
         NSRectFill(NSMakeRect(plusRect.origin.x + plusRect.size.width / 2.0f - 0.5f,
                               plusRect.origin.y + 6.0f,
                               1.0f, plusRect.size.height - 12.0f));
+#endif
     }
     (void)dirty;
 }

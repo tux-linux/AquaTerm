@@ -140,7 +140,11 @@ static const char *b64_decode(const char *in, int *outLen)
             signal(SIGPIPE, SIG_DFL);
             signal(SIGCHLD, SIG_DFL);
             signal(SIGTSTP, SIG_DFL);
+#ifdef AQT_PUMA
+            setenv("TERM", "xterm", 1);
+#else
             setenv("TERM", "xterm-256color", 1);
+#endif
             setenv("COLORTERM", "truecolor", 1);
             setenv("TERM_PROGRAM", "AquaTerm", 1);
             setenv("TERM_PROGRAM_VERSION", "1.0", 1);
