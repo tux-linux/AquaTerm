@@ -331,7 +331,7 @@
            same 11 px visible outer margin as the top tab strip. */
         [tabBar setFrame:NSMakeRect(1.0f, -2.0f,
                                     cb.size.width - 2.0f,
-                                    cb.size.height - 8.0f)];
+                                    cb.size.height - 7.0f)];
 #else
         [tabBar setFrame:NSMakeRect(0, cb.size.height - AQT_TAB_BAR_HEIGHT,
                                     cb.size.width, AQT_TAB_BAR_HEIGHT)];
