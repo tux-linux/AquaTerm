@@ -128,6 +128,12 @@
 - (void)setTitles:(NSArray *)titles selectedIndex:(int)index
        activities:(NSArray *)activities
 {
+    [self setTitles:titles selectedIndex:index activities:activities hosts:nil];
+}
+
+- (void)setTitles:(NSArray *)titles selectedIndex:(int)index
+       activities:(NSArray *)activities hosts:(NSArray *)hosts
+{
     NSArray *items;
     int i, n;
     updating = YES;
@@ -140,8 +146,13 @@
         for (i = 0; i < n; i++) {
             AQTNativeTabItem *item = [[AQTNativeTabItem alloc]
                 initWithIdentifier:[NSNumber numberWithInt:i]];
-            AQTNativeTabPageView *v = [[AQTNativeTabPageView alloc]
-                initWithFrame:NSMakeRect(0, 0, 1, 1)];
+            NSView *v;
+            if (hosts && i < (int)[hosts count] &&
+                [[hosts objectAtIndex:i] isKindOfClass:[NSView class]])
+                v = [[hosts objectAtIndex:i] retain];
+            else
+                v = [[AQTNativeTabPageView alloc]
+                    initWithFrame:NSMakeRect(0, 0, 1, 1)];
             [item setLabel:[titles objectAtIndex:i]];
             [item setView:v];
             [v release];
@@ -153,6 +164,10 @@
         for (i = 0; i < n; i++) {
             AQTNativeTabItem *item = [items objectAtIndex:i];
             [item setLabel:[titles objectAtIndex:i]];
+            if (hosts && i < (int)[hosts count] &&
+                [[hosts objectAtIndex:i] isKindOfClass:[NSView class]] &&
+                [item view] != [hosts objectAtIndex:i])
+                [item setView:[hosts objectAtIndex:i]];
         }
     }
     for (i = 0; i < n; i++) {

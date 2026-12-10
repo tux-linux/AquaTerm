@@ -60,6 +60,7 @@
 {
     [title release];
     [rootView release];
+    [host release];
     [super dealloc];
 }
 
@@ -77,6 +78,14 @@
     if (v == rootView) return;
     [rootView release];
     rootView = [v retain];
+}
+
+- (NSView *)host { return host; }
+- (void)setHost:(NSView *)v
+{
+    if (v == host) return;
+    [host release];
+    host = [v retain];
 }
 - (AQTTerminalView *)activePane { return activePane; }
 - (void)setActivePane:(AQTTerminalView *)v
@@ -194,8 +203,10 @@
 {
     AQTSession *s = [self newSession];
     AQTTerminalView *v;
+    NSView *base;
     if (!s) return nil;
-    v = [[AQTTerminalView alloc] initWithFrame:[container bounds]
+    base = container ? container : contentView;
+    v = [[AQTTerminalView alloc] initWithFrame:[base bounds]
                                         session:s delegate:self];
     [v setTheme:theme];
     return [v autorelease];
@@ -207,6 +218,18 @@
     AQTTab *t;
     if (!v) { NSBeep(); return; }
     t = [[AQTTab alloc] initWithRoot:v pane:v title:[[v session] displayTitle]];
+#ifdef AQT_PUMA
+    {
+        NSView *hostView = [[NSView alloc] initWithFrame:[v frame]];
+        [hostView setAutoresizingMask:
+            (NSViewWidthSizable | NSViewHeightSizable)];
+        [v setFrame:[hostView bounds]];
+        [v setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
+        [hostView addSubview:v];
+        [t setHost:hostView];
+        [hostView release];
+    }
+#endif
     [tabs addObject:t];
     [t release];
     [self showTabIndex:(int)[tabs count] - 1];
@@ -224,15 +247,23 @@
     AQTTab *t;
     if (index < 0 || index >= (int)[tabs count]) return;
     [self layoutContent];
-    if (old && [old rootView] && [[old rootView] superview] == container)
-        [[old rootView] removeFromSuperview];
     selectedIndex = index;
     t = [tabs objectAtIndex:index];
-    [t setHasActivity:NO];
+#ifdef AQT_PUMA
+    (void)old;
+    container = [t host];
+    [[t rootView] setFrame:[container bounds]];
+    [[t rootView] setAutoresizingMask:
+        (NSViewWidthSizable | NSViewHeightSizable)];
+#else
+    if (old && [old rootView] && [[old rootView] superview] == container)
+        [[old rootView] removeFromSuperview];
     [[t rootView] setFrame:[container bounds]];
     [[t rootView] setAutoresizingMask:
         (NSViewWidthSizable | NSViewHeightSizable)];
     [container addSubview:[t rootView]];
+#endif
+    [t setHasActivity:NO];
     [[t rootView] setNeedsDisplay:YES];
     [t refreshTitle];
     if ([t activePane] && [[self window] isVisible])
@@ -265,13 +296,20 @@
 {
     NSMutableArray *titles = [NSMutableArray array];
     NSMutableArray *acts = [NSMutableArray array];
+    NSMutableArray *hosts = [NSMutableArray array];
     NSEnumerator *e = [tabs objectEnumerator];
     AQTTab *t;
     while ((t = [e nextObject])) {
         [titles addObject:[t title]];
         [acts addObject:[NSNumber numberWithBool:[t hasActivity]]];
+        [hosts addObject:([t host] ? [t host] : (NSView *)[NSNull null])];
     }
+#ifdef AQT_PUMA
+    [tabBar setTitles:titles selectedIndex:selectedIndex
+           activities:acts hosts:hosts];
+#else
     [tabBar setTitles:titles selectedIndex:selectedIndex activities:acts];
+#endif
     t = [self currentTab];
     if (t && [[t title] length]) [[self window] setTitle:[t title]];
     [self layoutContent];
@@ -288,19 +326,9 @@
 #endif
     if (show) {
 #ifdef AQT_PUMA
-        {
-            float pad = 10.0f;
-            float tabY = cb.size.height - pad - AQT_TAB_BAR_HEIGHT;
-            float h = tabY - pad;
-            float innerW = cb.size.width - 2.0f * pad;
-            NSRect cr;
-            [tabBar setFrame:NSMakeRect(pad, tabY, innerW, AQT_TAB_BAR_HEIGHT)];
-            cr = [(AQTNativeTabBar *)tabBar contentRect];
-            [container setFrame:NSMakeRect(NSMinX(cr), pad,
-                                           NSWidth(cr), h)];
-            [container removeFromSuperview];
-            [contentView addSubview:container];
-        }
+        [tabBar setFrame:NSMakeRect(10.0f, 10.0f,
+                                    cb.size.width - 20.0f,
+                                    cb.size.height - 20.0f)];
 #else
         [tabBar setFrame:NSMakeRect(0, cb.size.height - AQT_TAB_BAR_HEIGHT,
                                     cb.size.width, AQT_TAB_BAR_HEIGHT)];
@@ -378,8 +406,10 @@
         return;
     }
     t = [tabs objectAtIndex:idx];
+#ifndef AQT_PUMA
     if ([[t rootView] superview] == container)
         [[t rootView] removeFromSuperview];
+#endif
     [tabs removeObjectAtIndex:idx];
     if (idx < selectedIndex) selectedIndex--;
     else if (idx == selectedIndex && selectedIndex >= (int)[tabs count])
@@ -388,10 +418,15 @@
     [self layoutContent];
     t = [self currentTab];
     if (t) {
+#ifdef AQT_PUMA
+        container = [t host];
+        [[t rootView] setFrame:[container bounds]];
+#else
         [[t rootView] setFrame:[container bounds]];
         [[t rootView] setAutoresizingMask:
             (NSViewWidthSizable | NSViewHeightSizable)];
         [container addSubview:[t rootView]];
+#endif
         [[t rootView] setNeedsDisplay:YES];
         [t refreshTitle];
         if ([t activePane] && [[self window] isVisible])

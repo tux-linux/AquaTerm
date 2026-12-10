@@ -7,6 +7,7 @@
 @interface AQTTab : NSObject {
     NSString *title;
     NSView *rootView;
+    NSView *host;
     AQTTerminalView *activePane;
     BOOL hasActivity;
 }
@@ -16,6 +17,8 @@
 - (void)setTitle:(NSString *)t;
 - (NSView *)rootView;
 - (void)setRootView:(NSView *)v;
+- (NSView *)host;
+- (void)setHost:(NSView *)v;
 - (AQTTerminalView *)activePane;
 - (void)setActivePane:(AQTTerminalView *)v;
 - (BOOL)hasActivity;

@@ -10,6 +10,8 @@
 }
 - (void)setTitles:(NSArray *)t selectedIndex:(int)index
        activities:(NSArray *)a;
+- (void)setTitles:(NSArray *)t selectedIndex:(int)index
+       activities:(NSArray *)a hosts:(NSArray *)hosts;
 - (void)setDelegate:(id<AQTTabBarDelegate>)d;
 - (void)setHidden:(BOOL)hidden;
 @end
