@@ -134,7 +134,12 @@ events for button-drag/any-motion modes.
 
 `AQTWindowController` owns a tab bar and a container. Each `AQTTab` holds a
 root view and the active pane. The tab bar hides itself when there is only one
-tab; the container then occupies the full content area.
+tab; the container then occupies the full content area. On Puma the tab bar is
+a native `NSTabView` that hosts the terminal pages, so it cannot be hidden:
+with one tab its type switches to `NSNoTabsNoBorder` and it fills the content
+view. The content view is an opaque view that draws the window background so
+strips vacated by the tab view are erased cleanly when switching between the
+single-tab and multi-tab layouts.
 
 `AQTSession -isBusy` compares `tcgetpgrp(masterFD)` with the login shell's
 process group (`getpgid(childPID)`). It is true only for a foreground
@@ -350,6 +355,46 @@ Note: when the app is launched directly from an SSH shell rather than Finder,
 the WindowServer is reachable but the desktop pasteboard service may not be.
 Copy/paste code is still exercised; test clipboard behavior from a normal
 Finder launch.
+
+### Puma GUI testing over SSH
+
+The Puma (10.1) guest has no `screencapture` or accessibility scripting, and
+`TIOCSTI` injection into the app's pty returns `EPERM`. Two small things make
+remote GUI checks possible:
+
+- `tools/puma-sendkeys.c` posts US-keyboard events with Carbon
+  `CGPostKeyboardEvent` after bringing the app to the front with
+  `SetFrontProcess`. Compile it on the Puma guest:
+
+  ```sh
+  cc -Wall -o puma-sendkeys tools/puma-sendkeys.c \
+      -framework Carbon -framework ApplicationServices
+  ```
+
+  Usage:
+  `./puma-sendkeys <pid> [-a] '<text>'`. `-a` appends Return, so
+  `./puma-sendkeys 2395 -a 'l'` types a shell command and runs it. Chords cover
+  the GUI shortcuts, e.g. `./puma-sendkeys 2395 '{cmd+t}'`,
+  `'{cmd+w}'`, `'{cmd+shift+d}'`, `'{cmd+1}'`, `'{cmd+shift+3}'`. It supports
+  ASCII letters, digits, and US punctuation; special keys such as `{enter}`,
+  `{tab}`, `{esc}`, `{up}`, `{down}`, `{left}`, `{right}`, `{space}`,
+  `{delete}`, `{home}`, `{end}`, `{pageup}`, `{pagedown}` are available.
+
+- Screenshots: a synthetic `{cmd+shift+3}` makes Puma's system-wide shortcut
+  write `~/Desktop/Picture N.tiff` (edge-to-edge capture, may take a few
+  seconds to finish writing; check that the size is non-zero). Copy it to a
+  space-free filename on the guest before `scp`:
+
+  ```sh
+  cp "$HOME/Desktop/Picture 1.tiff" ~/shot.tiff
+  ```
+
+  Then fetch `shot.tiff` and convert locally with
+  `sips -s format png shot.tiff --out shot.png`.
+
+Launch the app detached from SSH with its output redirected (Puma's shell is
+`tcsh`, so use `>&`, not `2>&1`). Puma's `ps` lacks `-ef`; use
+`ps axww | grep AquaTerm` to find the pid, and `kill -9` when finished.
 
 ## Future work
 
