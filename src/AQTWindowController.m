@@ -103,6 +103,19 @@
 
 @end
 
+#ifdef AQT_PUMA
+@interface AQTWindowContentView : NSView
+@end
+
+@implementation AQTWindowContentView
+- (BOOL)isOpaque { return YES; }
+- (void)drawRect:(NSRect)r
+{
+    NSDrawWindowBackground(r);
+}
+@end
+#endif
+
 @implementation AQTWindowController
 
 - (id)init
@@ -125,7 +138,11 @@
     self = [super initWithWindow:w];
     if (!self) { [w release]; return nil; }
     [w setReleasedWhenClosed:NO];
+#ifdef AQT_PUMA
+    contentView = [[AQTWindowContentView alloc] initWithFrame:frame];
+#else
     contentView = [[NSView alloc] initWithFrame:frame];
+#endif
     [w setContentView:contentView];
 #ifdef AQT_PUMA
     tabBar = [[AQTNativeTabBar alloc] initWithFrame:
@@ -324,7 +341,39 @@
     NSRect cb = [contentView bounds];
     BOOL show = ([tabs count] > 1);
 #ifdef AQT_PUMA
-    show = YES;
+    {
+        NSTabViewType tt = show ? NSTopTabsBezelBorder : NSNoTabsNoBorder;
+        BOOL relayout = NO;
+        if ([tabBar tabViewType] != tt) {
+            relayout = YES;
+            [tabBar setTabViewType:tt];
+            if (!show) {
+                AQTTab *t = [self currentTab];
+                if (t && [t host])
+                    [[t host] setFrame:cb];
+            }
+        }
+        if (!show) {
+            if (!NSEqualRects([tabBar frame], cb)) {
+                relayout = YES;
+                [tabBar setFrame:cb];
+            }
+            if (relayout) {
+                [contentView setNeedsDisplay:YES];
+                [tabBar setNeedsDisplay:YES];
+                {
+                    AQTTab *t = [self currentTab];
+                    if (t && [t rootView])
+                        [[t rootView] setNeedsDisplay:YES];
+                }
+            }
+            return;
+        }
+        if (relayout) {
+            [contentView setNeedsDisplay:YES];
+            [tabBar setNeedsDisplay:YES];
+        }
+    }
 #else
     [tabBar setHidden:!show];
 #endif
@@ -338,8 +387,11 @@
             NSRect f = NSMakeRect(1.0f, -2.0f,
                                   cb.size.width - 2.0f,
                                   cb.size.height - 5.0f);
-            if (!NSEqualRects([tabBar frame], f))
+            if (!NSEqualRects([tabBar frame], f)) {
                 [tabBar setFrame:f];
+                [contentView setNeedsDisplay:YES];
+                [tabBar setNeedsDisplay:YES];
+            }
         }
 #else
         {
