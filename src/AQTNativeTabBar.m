@@ -22,6 +22,7 @@
     BOOL activity;
 }
 - (void)setActivity:(BOOL)flag;
+- (BOOL)activity;
 - (NSRect)closeRect;
 @end
 
@@ -38,6 +39,8 @@
 {
     activity = flag;
 }
+
+- (BOOL)activity { return activity; }
 
 - (void)drawLabel:(BOOL)truncate inRect:(NSRect)r
 {
@@ -136,6 +139,7 @@
 {
     NSArray *items;
     int i, n;
+    BOOL changed = NO;
     updating = YES;
     items = [self tabViewItems];
     n = (int)[titles count];
@@ -160,29 +164,44 @@
             [itemObjects addObject:item];
             [item release];
         }
+        changed = YES;
     } else {
         for (i = 0; i < n; i++) {
             AQTNativeTabItem *item = [items objectAtIndex:i];
-            [item setLabel:[titles objectAtIndex:i]];
+            NSString *label = [titles objectAtIndex:i];
+            if (![[item label] isEqualToString:label]) {
+                [item setLabel:label];
+                changed = YES;
+            }
             if (hosts && i < (int)[hosts count] &&
                 [[hosts objectAtIndex:i] isKindOfClass:[NSView class]] &&
-                [item view] != [hosts objectAtIndex:i])
+                [item view] != [hosts objectAtIndex:i]) {
                 [item setView:[hosts objectAtIndex:i]];
+                changed = YES;
+            }
         }
     }
     for (i = 0; i < n; i++) {
         BOOL act = (i < (int)[activities count]) &&
                    [[activities objectAtIndex:i] boolValue];
-        [(AQTNativeTabItem *)[itemObjects objectAtIndex:i] setActivity:act];
+        AQTNativeTabItem *item = [itemObjects objectAtIndex:i];
+        if ([item activity] != act) {
+            [item setActivity:act];
+            changed = YES;
+        }
     }
     if (n > 0) {
         if (index < 0) index = 0;
         if (index >= n) index = n - 1;
-        [self selectTabViewItemAtIndex:index];
+        if ([self selectedTabViewItem] != [itemObjects objectAtIndex:index]) {
+            [self selectTabViewItemAtIndex:index];
+            changed = YES;
+        }
     }
     updating = NO;
     [self layoutPlusButton];
-    [self setNeedsDisplay:YES];
+    if (changed)
+        [self setNeedsDisplay:YES];
 }
 
 - (void)_layoutTabs

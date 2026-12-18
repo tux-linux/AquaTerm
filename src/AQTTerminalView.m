@@ -40,6 +40,7 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
 - (void)updateGridSize;
 - (void)startTimers;
 - (void)stopTimers;
+- (void)scheduleDraw;
 - (void)drawTick:(NSTimer *)t;
 - (void)blinkTick:(NSTimer *)t;
 - (void)prefsChanged:(NSNotification *)n;
@@ -217,11 +218,14 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
 - (void)mouseEntered:(NSEvent *)e
 {
     (void)e;
+    cursorOutside = NO;
+    [self updateCursorNow];
 }
 
 - (void)mouseExited:(NSEvent *)e
 {
     (void)e;
+    cursorOutside = YES;
     [[NSCursor arrowCursor] set];
 }
 
@@ -412,14 +416,18 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
     [super dealloc];
 }
 
+- (void)scheduleDraw
+{
+    if (drawTimer || ![self window]) return;
+    drawTimer = [[NSTimer timerWithTimeInterval:(1.0 / 30.0)
+        target:self selector:@selector(drawTick:) userInfo:nil repeats:NO] retain];
+    [[NSRunLoop currentRunLoop] addTimer:drawTimer forMode:NSDefaultRunLoopMode];
+    [[NSRunLoop currentRunLoop] addTimer:drawTimer forMode:NSEventTrackingRunLoopMode];
+}
+
 - (void)startTimers
 {
-    if (!drawTimer) {
-        drawTimer = [[NSTimer timerWithTimeInterval:(1.0 / 30.0)
-            target:self selector:@selector(drawTick:) userInfo:nil repeats:YES] retain];
-        [[NSRunLoop currentRunLoop] addTimer:drawTimer forMode:NSDefaultRunLoopMode];
-        [[NSRunLoop currentRunLoop] addTimer:drawTimer forMode:NSEventTrackingRunLoopMode];
-    }
+    if (pendingDraw) [self scheduleDraw];
     if (!blinkTimer) {
         blinkTimer = [[NSTimer timerWithTimeInterval:0.5
             target:self selector:@selector(blinkTick:) userInfo:nil repeats:YES] retain];
@@ -465,24 +473,14 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
 - (void)drawTick:(NSTimer *)t
 {
     (void)t;
-    if ([[self window] isKeyWindow]) {
-        NSPoint m = [NSEvent mouseLocation];
-        BOOL outside = !NSPointInRect(m, [[self window] frame]);
-        if (outside && !cursorOutside) {
-            [[NSCursor arrowCursor] set];
-            cursorOutside = YES;
-        } else if (!outside && cursorOutside) {
-            cursorOutside = NO;
-            [self updateCursorNow];
-        }
-    } else {
-        cursorOutside = NO;
-    }
     if (pendingDraw) {
         pendingDraw = NO;
         [self markDirtyRows];
         [self displayIfNeeded];
     }
+    [drawTimer invalidate];
+    [drawTimer release];
+    drawTimer = nil;
 }
 
 - (void)blinkTick:(NSTimer *)t
@@ -559,9 +557,11 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
             [self displayIfNeeded];
         } else {
             pendingDraw = (changed == 2);
+            if (pendingDraw) [self scheduleDraw];
         }
     } else {
         pendingDraw = YES;
+        [self scheduleDraw];
     }
 }
 
@@ -582,6 +582,7 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
 {
     (void)s;
     pendingDraw = YES;
+    [self scheduleDraw];
     if (delegate) [delegate terminalViewDidExit:self];
 }
 

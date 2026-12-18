@@ -311,7 +311,11 @@
     [tabBar setTitles:titles selectedIndex:selectedIndex activities:acts];
 #endif
     t = [self currentTab];
-    if (t && [[t title] length]) [[self window] setTitle:[t title]];
+    if (t && [[t title] length]) {
+        NSString *wt = [t title];
+        if (![[[self window] title] isEqualToString:wt])
+            [[self window] setTitle:wt];
+    }
     [self layoutContent];
 }
 
@@ -330,17 +334,28 @@
            13 px on the bottom.  Offset the tab view so the terminal has
            consistent visible outer margins on all sides; the top margin is
            intentionally 2 px tighter than the sides/bottom. */
-        [tabBar setFrame:NSMakeRect(1.0f, -2.0f,
-                                    cb.size.width - 2.0f,
-                                    cb.size.height - 5.0f)];
+        {
+            NSRect f = NSMakeRect(1.0f, -2.0f,
+                                  cb.size.width - 2.0f,
+                                  cb.size.height - 5.0f);
+            if (!NSEqualRects([tabBar frame], f))
+                [tabBar setFrame:f];
+        }
 #else
-        [tabBar setFrame:NSMakeRect(0, cb.size.height - AQT_TAB_BAR_HEIGHT,
-                                    cb.size.width, AQT_TAB_BAR_HEIGHT)];
-        [container setFrame:NSMakeRect(0, 0, cb.size.width,
-                                       cb.size.height - AQT_TAB_BAR_HEIGHT)];
+        {
+            NSRect tf = NSMakeRect(0, cb.size.height - AQT_TAB_BAR_HEIGHT,
+                                   cb.size.width, AQT_TAB_BAR_HEIGHT);
+            NSRect cf = NSMakeRect(0, 0, cb.size.width,
+                                   cb.size.height - AQT_TAB_BAR_HEIGHT);
+            if (!NSEqualRects([tabBar frame], tf))
+                [tabBar setFrame:tf];
+            if (!NSEqualRects([container frame], cf))
+                [container setFrame:cf];
+        }
 #endif
     } else {
-        [container setFrame:cb];
+        if (!NSEqualRects([container frame], cb))
+            [container setFrame:cb];
     }
 }
 

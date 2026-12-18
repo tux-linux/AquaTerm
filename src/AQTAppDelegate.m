@@ -446,7 +446,7 @@ static NSMenuItem *add_item(NSMenu *m, NSString *title, SEL action,
         @"\\033[1m- native Cocoa terminal for Mac OS X\\033[0m\\n\\n'; "
         @"printf '  \\033[33mtabs\\033[0m | \\033[33msplits\\033[0m | "
         @"256 / 16m colors | mouse | scrollback\\n\\n'; "
-        @"ls -G /System/Library/Frameworks | head -22\n"];
+        @"ls /System/Library/Frameworks | head -22\n"];
     [self performSelector:@selector(demoStep2) withObject:nil afterDelay:1.4];
 }
 
