@@ -6,7 +6,9 @@
 
 static AQTLine *line_raw(AQTScreen *s, int i)
 {
-    return &s->lines[(s->head + i) % s->cap];
+    int idx = s->head + i;
+    if (idx >= s->cap) idx -= s->cap;
+    return &s->lines[idx];
 }
 
 AQTLine *aqt_screen_line_at(AQTScreen *s, int index)
@@ -154,17 +156,29 @@ void aqt_screen_resize(AQTScreen *s, int cols, int rows)
     n.count = keepScroll + rows;
     for (i = 0; i < n.count; i++) {
         AQTLine *nl = &n.lines[i];
-        int src = (i < keepScroll) ? (visibleStart - keepScroll + i)
-                                   : (i - keepScroll);
+        int src = visibleStart - keepScroll + i;
         nl->seq = n.nextSeq++;
+        line_alloc(&n, nl);
+        copy = 0;
         if (src >= 0 && src < s->count) {
             AQTLine *ol = line_raw(s, src);
-            line_alloc(&n, nl);
             copy = s->cols < cols ? s->cols : cols;
             for (j = 0; j < copy; j++)
                 nl->cells[j] = ol->cells[j];
             nl->wrapped = ol->wrapped;
             nl->seq = ol->seq;
+        }
+        /* Newly exposed columns (and blank lines) must start out as normal
+           default-background cells, not zeroed calloc memory (colour 0 is
+           the black palette entry). */
+        for (j = copy; j < cols; j++) {
+            AQTCell *nc = &nl->cells[j];
+            nc->ch[0] = 0; nc->ch[1] = 0;
+            nc->len = 0; nc->width = 1;
+            nc->attrs = 0;
+            nc->fg = AQT_COLOR_DEFAULT;
+            nc->bg = AQT_COLOR_DEFAULT;
+            nc->link = 0;
         }
     }
     n.cursorRow = s->cursorRow < 0 ? 0 : (s->cursorRow >= rows ? rows - 1 : s->cursorRow);
@@ -229,10 +243,12 @@ void aqt_screen_put(AQTScreen *s, uint32_t cp)
 {
     AQTLine *line;
     AQTCell *c, *prev;
-    int width = aqt_wcwidth(cp);
+    int width;
     int col;
 
     if (cp < 32) return;
+    if (cp < 0x7F) width = 1;
+    else width = aqt_wcwidth(cp);
     line = line_raw(s, s->count - s->rows + s->cursorRow);
 
     if (width == 0) {

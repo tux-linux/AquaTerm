@@ -120,6 +120,30 @@ int main(void) {
         aqt_vt_free(&v7);
     }
 
+    {
+        AQTVT v8;
+        AQTScreen *s;
+        int r;
+        aqt_vt_init(&v8, 10, 3, 20);
+        feed(&v8, "L0\r\nL1\r\nL2\r\nL3\r\nL4\r\nL5\r\nL6\r\nL7\r\nL8\r\nL9");
+        aqt_vt_resize(&v8, 13, 4);
+        s = aqt_vt_screen(&v8);
+        for (r = 0; r < 3; r++) {
+            AQTLine *l = aqt_screen_visible_line(s, 0, r);
+            char want = (char)('7' + r);
+            CHECK(l && l->cells && l->cells[1].ch[0] == want,
+                  "resize keeps visible rows in place");
+        }
+        for (r = 0; r < 4; r++) {
+            AQTLine *l = aqt_screen_visible_line(s, 0, r);
+            AQTCell *nc = (l && l->cells) ? &l->cells[12] : NULL;
+            CHECK(nc && nc->len == 0 && nc->width == 1 &&
+                  nc->bg == AQT_COLOR_DEFAULT,
+                  "resize initializes newly exposed columns");
+        }
+        aqt_vt_free(&v8);
+    }
+
     aqt_vt_free(&vt);
     if (fails == 0) { printf("ALL TESTS PASSED\n"); return 0; }
     printf("%d FAILURES\n", fails);

@@ -23,6 +23,9 @@
     AQTTheme *theme;
     NSFont *font, *boldFont, *italicFont, *boldItalicFont;
     float cellW, cellH, fontSize;
+#ifdef AQT_PUMA
+    float cgCharSpacing;
+#endif
     int cols, rows;
     NSTimer *drawTimer, *blinkTimer;
     BOOL pendingDraw, caretOn, focused, blinkEnabled;

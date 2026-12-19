@@ -94,6 +94,68 @@ static const char *b64_decode(const char *in, int *outLen)
     return out;
 }
 
+
+#ifdef AQT_PUMA
+/* Read the foreground command line without spawning /bin/ps on every
+   busy tick.  Puma's KERN_PROCARGS returns the argument/environment block
+   at the tail of the requested buffer. */
+static NSString *puma_process_command(pid_t pid)
+{
+    int mib[3];
+    char *buf;
+    size_t len = 8192;
+    size_t i, j;
+    NSMutableString *s;
+    buf = (char *)malloc(len);
+    if (!buf) return nil;
+    memset(buf, 0, len);
+    mib[0] = CTL_KERN;
+    mib[1] = KERN_PROCARGS;
+    mib[2] = (int)pid;
+    if (sysctl(mib, 3, buf, &len, NULL, 0) < 0) {
+        free(buf);
+        return nil;
+    }
+    i = 0;
+    while (i < len) {
+        if (buf[i] == '/' && (i == 0 || buf[i - 1] == 0)) {
+            j = i + 1;
+            while (j < len && buf[j] != 0 &&
+                   (unsigned char)buf[j] >= 32 &&
+                   (unsigned char)buf[j] < 127)
+                j++;
+            if (j < len && buf[j] == 0 && j > i + 1) break;
+        }
+        i++;
+    }
+    if (i >= len) {
+        free(buf);
+        return nil;
+    }
+    s = [NSMutableString string];
+    while (i < len && buf[i] != 0) i++;
+    while (i < len) {
+        int env = 0;
+        while (i < len && buf[i] == 0) i++;
+        if (i >= len) break;
+        j = i;
+        while (j < len && buf[j] != 0) {
+            unsigned char c = (unsigned char)buf[j];
+            if (c < 32 || c >= 127) break;
+            if (c == '=') env = 1;
+            j++;
+        }
+        if (j >= len || buf[j] != 0 || env) break;
+        if ([s length]) [s appendString:@" "];
+        [s appendString:[NSString stringWithUTF8String:buf + i]];
+        i = j + 1;
+    }
+    free(buf);
+    if (![s length]) return nil;
+    return s;
+}
+#endif
+
 @implementation AQTSession
 
 - (id)initWithShell:(NSString *)shell cols:(int)c rows:(int)r
@@ -439,9 +501,11 @@ static const char *b64_decode(const char *in, int *outLen)
 - (NSString *)processTitle
 {
     pid_t fg, sh;
+#ifndef AQT_PUMA
     FILE *fp;
     char cmd[128];
     char buf[512];
+#endif
     if (!alive || masterFD < 0) {
         [processTitleCache release];
         processTitleCache = nil;
@@ -473,6 +537,25 @@ static const char *b64_decode(const char *in, int *outLen)
     processTitleCache = nil;
     titlePid = fg;
 
+#ifdef AQT_PUMA
+    {
+        NSString *t = puma_process_command(fg);
+        if (t && [t length]) {
+            NSRange sp = [t rangeOfString:@" "];
+            NSString *first = t;
+            NSString *rest = @"";
+            if (sp.location != NSNotFound) {
+                first = [t substringToIndex:sp.location];
+                rest = [t substringFromIndex:sp.location];
+            }
+            t = [[first lastPathComponent] stringByAppendingString:rest];
+            if ([t length] > 80)
+                t = [[t substringToIndex:77] stringByAppendingString:@"..."];
+            processTitleCache = [t copy];
+            return processTitleCache;
+        }
+    }
+#else
     snprintf(cmd, sizeof(cmd), "/bin/ps -ww -p %d -o command=", (int)fg);
     fp = popen(cmd, "r");
     if (fp) {
@@ -483,12 +566,8 @@ static const char *b64_decode(const char *in, int *outLen)
         }
         pclose(fp);
         {
-#ifdef AQT_PUMA
-            NSString *t = AQTTrimString(s);
-#else
             NSString *t = [s stringByTrimmingCharactersInSet:
                 [NSCharacterSet whitespaceAndNewlineCharacterSet]];
-#endif
             if ([t length]) {
                 NSRange sp = [t rangeOfString:@" "];
                 NSString *first = t;
@@ -505,6 +584,7 @@ static const char *b64_decode(const char *in, int *outLen)
             }
         }
     }
+#endif
 
     {
         struct kinfo_proc kp;

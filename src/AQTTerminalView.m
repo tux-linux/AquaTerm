@@ -4,6 +4,9 @@
 #import "AQTCompat.h"
 #import <math.h>
 #import <stdlib.h>
+#ifdef AQT_PUMA
+#import <ApplicationServices/ApplicationServices.h>
+#endif
 
 static NSCursor *header_cursor(void)
 {
@@ -33,6 +36,34 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
     }
     return f;
 }
+
+#ifdef AQT_PUMA
+/* Quartz uses the unhinted Monaco advance (6.6pt at 11pt), while AppKit's
+   cell grid is rounded to 7pt.  Measure the Quartz advance once so text
+   runs can be spaced to land exactly on the character grid. */
+static float cg_mono_advance(NSFont *f)
+{
+    unsigned char data[16];
+    CGColorSpaceRef cs;
+    CGContextRef c;
+    float adv = 0.0f;
+    if (!f) return 0.0f;
+    cs = CGColorSpaceCreateDeviceGray();
+    if (!cs) return 0.0f;
+    c = CGBitmapContextCreate(data, 8, 8, 8, 8, cs, kCGImageAlphaNone);
+    if (c) {
+        CGContextSetTextMatrix(c, CGAffineTransformMake(1, 0, 0, 1, 0, 0));
+        CGContextSelectFont(c, [[f fontName] UTF8String], [f pointSize],
+                            kCGEncodingMacRoman);
+        CGContextShowTextAtPoint(c, 0.0f, 0.0f, "M", 1);
+        adv = CGContextGetTextPosition(c).x;
+        CGContextRelease(c);
+    }
+    CGColorSpaceRelease(cs);
+    if (adv <= 0.0f) adv = [f pointSize] * 0.6f;
+    return adv;
+}
+#endif
 
 @interface AQTTerminalView (Private)
 - (void)rebuildFonts;
@@ -278,6 +309,9 @@ static NSFont *make_mono_font(NSString *name, float size, BOOL bold)
     if (w < 1.0f) w = 7.0f;
     cellW = floor(w + 0.5f + letterSpacing);
     if (cellW < 4.0f) cellW = 4.0f;
+#ifdef AQT_PUMA
+    cgCharSpacing = cellW - cg_mono_advance(font);
+#endif
     h = [font ascender] - [font descender];
     cellH = ceil(h) + lineSpacing;
     if (cellH < 8.0f) cellH = 8.0f;
@@ -1027,6 +1061,28 @@ static NSString *string_for_cell(AQTCell *c)
 
     if (cols <= 0 || rows <= 0) return;
 
+    {
+        unichar *runbuf = (unichar *)malloc((size_t)cols * 2 * sizeof(unichar));
+        NSDictionary *cachedAttrs = nil;
+        NSFont *cachedFont = nil;
+        NSColor *cachedFg = nil;
+        uint16_t cachedKey = 0;
+#ifdef AQT_PUMA
+        CGContextRef cg = (CGContextRef)[[NSGraphicsContext currentContext]
+                                            graphicsPort];
+        char *textbuf = (char *)malloc((size_t)cols + 1);
+        NSFont *cgFont = nil;
+        NSColor *cgColor = nil;
+        if (cg) CGContextSaveGState(cg);
+#endif
+        if (!runbuf) {
+#ifdef AQT_PUMA
+            if (cg) CGContextRestoreGState(cg);
+            if (textbuf) free(textbuf);
+#endif
+            return;
+        }
+
     for (row = 0; row < rows; row++) {
         AQTLine *line = aqt_screen_visible_line(s, scrollOffset, row);
         float y = height - pad - inset - (float)(row + 1) * cellH;
@@ -1040,30 +1096,34 @@ static NSString *string_for_cell(AQTCell *c)
         /* backgrounds, batched by effective colour */
         c = 0;
         while (c < cols) {
+            AQTCell *cell = &line->cells[c];
             BOOL sel = selLine && c >= selS && c <= selE;
-            NSColor *bg = [self cellBackground:&line->cells[c] selected:sel];
-            uint32_t key = sel ? 0xFFFFFFFEu : 1u;
+            uint32_t v = cell->bg;
+            uint32_t key;
             int start;
-            if (!bg) { c++; continue; }
-            if (!sel) {
-                key = line->cells[c].bg;
-                if (line->cells[c].attrs & AQT_ATTR_REVERSE)
-                    key = line->cells[c].fg;
-            }
+            if (cell->attrs & AQT_ATTR_REVERSE) v = cell->fg;
+            if (!sel && v == AQT_COLOR_DEFAULT) { c++; continue; }
+            key = sel ? 0xFFFFFFFEu : v;
             start = c;
             c++;
             while (c < cols) {
                 uint32_t k2;
+                AQTCell *cell2 = &line->cells[c];
                 BOOL s2 = selLine && c >= selS && c <= selE;
                 if (s2 != sel) break;
-                k2 = s2 ? 0xFFFFFFFEu : line->cells[c].bg;
-                if (!s2 && (line->cells[c].attrs & AQT_ATTR_REVERSE))
-                    k2 = line->cells[c].fg;
+                if (s2) k2 = 0xFFFFFFFEu;
+                else {
+                    k2 = cell2->bg;
+                    if (cell2->attrs & AQT_ATTR_REVERSE) k2 = cell2->fg;
+                }
                 if (k2 != key) break;
                 c++;
             }
             {
+                NSColor *bg = sel ? [theme selectionColor] :
+                    [self cellBackground:cell selected:NO];
                 NSRect r;
+                if (!bg) continue;
                 r.origin.x = pad + (float)start * cellW;
                 r.origin.y = y;
                 r.size.width = (float)(c - start) * cellW;
@@ -1094,27 +1154,68 @@ static NSString *string_for_cell(AQTCell *c)
                 continue;
             }
             if (cell->width == 1 && cell->ch[0] >= 0x20 && cell->ch[0] < 0x7F) {
-                NSMutableString *str = [NSMutableString string];
                 int start = c;
+                int n = 0;
+                int ascii = (cell->attrs == 0 && cell->len == 1);
                 NSFont *f = (cell->attrs & AQT_ATTR_BOLD) ? boldFont : font;
-                while (c < cols) {
+                while (c < cols && n + 2 <= cols * 2) {
                     AQTCell *c2 = &line->cells[c];
                     BOOL s2 = selLine && c >= selS && c <= selE;
                     if (c2->width != 1 || c2->len == 0) break;
                     if (c2->ch[0] < 0x20 || c2->ch[0] >= 0x7F) break;
-                    if (c2->ch[0] == ' ' || is_graphic_char(c2->ch[0])) break;
                     if (s2 != sel) break;
                     if (c2->fg != cell->fg || c2->bg != cell->bg ||
                         c2->attrs != cell->attrs) break;
-                    if (c2->len == 2) [str appendFormat:@"%C%C", c2->ch[0], c2->ch[1]];
-                    else [str appendFormat:@"%C", c2->ch[0]];
+                    if (c2->len != 1) ascii = 0;
+                    runbuf[n++] = c2->ch[0];
+                    if (c2->len == 2) runbuf[n++] = c2->ch[1];
                     c++;
                 }
-                if ([str length] > 0) {
-                    NSDictionary *a = [self attributesForFont:f color:fg
-                                                        attrs:cell->attrs];
-                    [str drawAtPoint:NSMakePoint(pad + (float)start * cellW, y)
-                      withAttributes:a];
+                if (n > 0) {
+#ifdef AQT_PUMA
+                    if (cg && textbuf && ascii) {
+                        int i;
+                        for (i = 0; i < n; i++) textbuf[i] = (char)runbuf[i];
+                        if (cgFont != f) {
+                            CGContextSetTextDrawingMode(cg, kCGTextFill);
+                            CGContextSetTextMatrix(cg,
+                                CGAffineTransformMake(1, 0, 0, 1, 0, 0));
+                            CGContextSelectFont(cg, [[f fontName] UTF8String],
+                                                [f pointSize],
+                                                kCGEncodingMacRoman);
+                            CGContextSetCharacterSpacing(cg, cgCharSpacing);
+                            cgFont = f;
+                        }
+                        if (cgColor != fg) {
+                            [fg set];
+                            cgColor = fg;
+                        }
+                        CGContextShowTextAtPoint(cg,
+                            pad + (float)start * cellW,
+                            y - [f descender], textbuf, (size_t)n);
+                    } else
+#endif
+                    {
+                        NSString *str = [NSString stringWithCharacters:runbuf
+                                                                length:(unsigned)n];
+                        NSDictionary *a;
+                        if (cachedAttrs && cachedFont == f && cachedFg == fg &&
+                            cachedKey == cell->attrs) {
+                            a = cachedAttrs;
+                        } else {
+                            a = [self attributesForFont:f color:fg
+                                                   attrs:cell->attrs];
+                            cachedAttrs = a;
+                            cachedFont = f;
+                            cachedFg = fg;
+                            cachedKey = cell->attrs;
+                        }
+                        [str drawAtPoint:NSMakePoint(pad + (float)start * cellW, y)
+                          withAttributes:a];
+#ifdef AQT_PUMA
+                        if (cg) { cgFont = nil; cgColor = nil; }
+#endif
+                    }
                 } else {
                     c = start + 1;
                 }
@@ -1123,13 +1224,28 @@ static NSString *string_for_cell(AQTCell *c)
             {
                 NSString *str = string_for_cell(cell);
                 NSFont *f = (cell->attrs & AQT_ATTR_BOLD) ? boldFont : font;
-                NSDictionary *a = [self attributesForFont:f color:fg
-                                                    attrs:cell->attrs];
+                NSDictionary *a;
+                if (cachedAttrs && cachedFont == f && cachedFg == fg &&
+                    cachedKey == cell->attrs) {
+                    a = cachedAttrs;
+                } else {
+                    a = [self attributesForFont:f color:fg attrs:cell->attrs];
+                    cachedAttrs = a;
+                    cachedFont = f;
+                    cachedFg = fg;
+                    cachedKey = cell->attrs;
+                }
                 [str drawAtPoint:NSMakePoint(pad + (float)c * cellW, y)
                   withAttributes:a];
                 c += cell->width == 2 ? 2 : 1;
             }
         }
+    }
+#ifdef AQT_PUMA
+        if (cg) CGContextRestoreGState(cg);
+        if (textbuf) free(textbuf);
+#endif
+        free(runbuf);
     }
 
     /* cursor */

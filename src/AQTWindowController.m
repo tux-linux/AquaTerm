@@ -156,11 +156,15 @@
     [tabBar setAutoresizingMask:(NSViewWidthSizable | NSViewMinYMargin)];
     [tabBar setDelegate:self];
     [contentView addSubview:tabBar];
+#ifdef AQT_PUMA
+    container = nil;
+#else
     container = [[NSView alloc] initWithFrame:
         NSMakeRect(0, 0, [contentView bounds].size.width,
                    [contentView bounds].size.height - AQT_TAB_BAR_HEIGHT)];
     [container setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
     [contentView addSubview:container];
+#endif
 
     busyState = NO;
     busyTimer = [[NSTimer timerWithTimeInterval:0.6
@@ -286,6 +290,11 @@
     if ([t activePane] && [[self window] isVisible])
         [[self window] makeFirstResponder:[t activePane]];
     [self updateTabBar];
+#ifdef AQT_PUMA
+    [[t rootView] setNeedsDisplay:YES];
+    [[t rootView] displayIfNeeded];
+    [[self window] displayIfNeeded];
+#endif
 }
 
 - (void)selectTabIndex:(int)index
@@ -460,6 +469,7 @@
     while ((sub = [e nextObject])) [self collectPanes:arr inView:sub];
 }
 
+
 - (void)makeActivePane:(AQTTerminalView *)v
 {
     AQTTab *t = [self tabForView:v];
@@ -504,6 +514,11 @@
             [[self window] makeFirstResponder:[t activePane]];
     }
     [self updateTabBar];
+#ifdef AQT_PUMA
+    [[t rootView] setNeedsDisplay:YES];
+    [[t rootView] displayIfNeeded];
+    [[self window] displayIfNeeded];
+#endif
 }
 
 - (void)splitActive:(BOOL)vertical

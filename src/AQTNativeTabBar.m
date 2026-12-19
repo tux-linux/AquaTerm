@@ -143,29 +143,34 @@
     updating = YES;
     items = [self tabViewItems];
     n = (int)[titles count];
-    if ((int)[items count] != n) {
-        while ([[self tabViewItems] count] > 0)
-            [self removeTabViewItem:[[self tabViewItems] objectAtIndex:0]];
-        [itemObjects removeAllObjects];
-        for (i = 0; i < n; i++) {
-            AQTNativeTabItem *item = [[AQTNativeTabItem alloc]
-                initWithIdentifier:[NSNumber numberWithInt:i]];
-            NSView *v;
-            if (hosts && i < (int)[hosts count] &&
-                [[hosts objectAtIndex:i] isKindOfClass:[NSView class]])
-                v = [[hosts objectAtIndex:i] retain];
-            else
-                v = [[AQTNativeTabPageView alloc]
-                    initWithFrame:NSMakeRect(0, 0, 1, 1)];
-            [item setLabel:[titles objectAtIndex:i]];
-            [item setView:v];
-            [v release];
-            [self addTabViewItem:item];
-            [itemObjects addObject:item];
-            [item release];
+    if ((int)[items count] > n) {
+        while ([[self tabViewItems] count] > n) {
+            [self removeTabViewItem:[[self tabViewItems] lastObject]];
+            if ([itemObjects count]) [itemObjects removeLastObject];
         }
         changed = YES;
-    } else {
+    }
+    while ((int)[[self tabViewItems] count] < n) {
+        int k = (int)[[self tabViewItems] count];
+        AQTNativeTabItem *item = [[AQTNativeTabItem alloc]
+            initWithIdentifier:[NSNumber numberWithInt:k]];
+        NSView *v;
+        if (hosts && k < (int)[hosts count] &&
+            [[hosts objectAtIndex:k] isKindOfClass:[NSView class]])
+            v = [[hosts objectAtIndex:k] retain];
+        else
+            v = [[AQTNativeTabPageView alloc]
+                initWithFrame:NSMakeRect(0, 0, 1, 1)];
+        [item setLabel:[titles objectAtIndex:k]];
+        [item setView:v];
+        [v release];
+        [self addTabViewItem:item];
+        [itemObjects addObject:item];
+        [item release];
+        changed = YES;
+    }
+    if (n > 1) {
+        items = [self tabViewItems];
         for (i = 0; i < n; i++) {
             AQTNativeTabItem *item = [items objectAtIndex:i];
             NSString *label = [titles objectAtIndex:i];
@@ -181,13 +186,15 @@
             }
         }
     }
-    for (i = 0; i < n; i++) {
-        BOOL act = (i < (int)[activities count]) &&
-                   [[activities objectAtIndex:i] boolValue];
-        AQTNativeTabItem *item = [itemObjects objectAtIndex:i];
-        if ([item activity] != act) {
-            [item setActivity:act];
-            changed = YES;
+    if (n > 1) {
+        for (i = 0; i < n; i++) {
+            BOOL act = (i < (int)[activities count]) &&
+                       [[activities objectAtIndex:i] boolValue];
+            AQTNativeTabItem *item = [itemObjects objectAtIndex:i];
+            if ([item activity] != act) {
+                [item setActivity:act];
+                changed = YES;
+            }
         }
     }
     if (n > 0) {
@@ -200,7 +207,7 @@
     }
     updating = NO;
     [self layoutPlusButton];
-    if (changed)
+    if (changed && n > 1)
         [self setNeedsDisplay:YES];
 }
 

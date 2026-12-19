@@ -90,12 +90,18 @@ visible row and:
 1. batches adjacent cells with the same background color into one
    `NSRectFill`;
 2. batches runs of narrow ASCII text with identical attributes into one
-   `NSString drawAtPoint:withAttributes:`;
+   `NSString drawAtPoint:withAttributes:` (on Puma, ASCII runs use
+   `CGContextShowTextAtPoint` with character spacing equal to the cell width
+   minus Quartz's unhinted Monaco advance, so glyphs land on the cell grid);
 3. draws wide characters and box/block characters with custom geometry;
 4. draws selection overlays and the caret;
 5. draws the scrollback indicator.
 
-`aqt_screen_mark_clean()` clears dirty flags after a frame.
+`aqt_screen_mark_clean()` clears dirty flags after a frame. When
+`aqt_screen_resize` reflows lines into a wider grid, newly exposed columns and
+blank lines are explicitly initialized as default-background cells:
+`calloc` zeroes are palette colour 0 (black), which otherwise paints vertical
+black strips on resize/tab close.
 
 Typing has a fast path: plain printable ASCII is written straight to the PTY
 without invoking AppKit's text-input machinery. Composed input, dead keys, and
@@ -148,12 +154,14 @@ uses the native `[window setDocumentEdited:busy]` API, which draws Tiger's
 darker document-edited dot inside the red close button.
 
 The same poll refreshes tab/window titles through `AQTSession
--displayTitle`. For a busy session it runs `/bin/ps -ww -p <fg-pgrp> -o
-command=`, caches the result per foreground pid, strips the directory from
-argv[0], and truncates to 80 chars with `...`; otherwise it returns the
-shell/OSC title. `sessionDidProduceOutput:` marks a non-selected tab as
-having activity, and the tab bar draws a gray dot left of its title until the
-tab is selected.
+-displayTitle`. For a busy session it reads the foreground command line,
+caches the result per foreground pid, strips the directory from argv[0], and
+truncates to 80 chars with `...`; otherwise it returns the shell/OSC title.
+On Tiger/Linux it runs `/bin/ps -ww -p <fg-pgrp> -o command=`, while Puma
+reads the argument block directly from `sysctl(KERN_PROCARGS)` to avoid
+spawning `/bin/ps` on every 0.6 s tick. `sessionDidProduceOutput:` marks a
+non-selected tab as having activity, and the tab bar draws a gray dot left of
+its title until the tab is selected.
 
 `windowShouldClose:` shows a window-attached sheet when the
 `AQTConfirmWindowClose` default is on and at least one pane has a foreground
@@ -395,6 +403,11 @@ remote GUI checks possible:
 Launch the app detached from SSH with its output redirected (Puma's shell is
 `tcsh`, so use `>&`, not `2>&1`). Puma's `ps` lacks `-ef`; use
 `ps axww | grep AquaTerm` to find the pid, and `kill -9` when finished.
+
+Puma's old `scp` does not truncate an existing destination file: copying over
+a longer file leaves its old tail appended and breaks the next build. Always
+`rm -f` the target on the guest before `scp`, and compare `wc -c` on both
+sides afterwards.
 
 ## Future work
 
