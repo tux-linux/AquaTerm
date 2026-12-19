@@ -20,7 +20,7 @@ menus, and preferences are AppKit.
   Tiger, a real HIToolbox metal tab strip hides automatically when there is
   only one tab; inactive tabs fade into the metal and the selected tab stays
   solid and connects to the content. On Puma, the native `NSTabView` tab
-  strip is used.
+  strip is used and also hides when there is only one tab.
 - Split panes (left/right and top/bottom) inside each tab. Splitting in the
   same direction adds a pane to the existing split and make all panes equal
   (2, 3, 4, …); a different direction nests a new split.
@@ -112,7 +112,8 @@ double-clickable application bundle. Copy it to `/Applications` if desired.
 
 The Puma build is a compatibility port, not a universal binary. It is
 expected to be imperfect and may be slower than the Tiger build on the same
-hardware, particularly during heavy terminal output.
+hardware, particularly during heavy terminal output, though Puma text
+rendering, resizing, tab repainting, and idle CPU usage have been improved.
 
 ### Demo mode
 
