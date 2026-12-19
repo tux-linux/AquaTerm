@@ -296,7 +296,13 @@ use the 10.4 SDK. It is expected to be less polished and slower than the
 Tiger build.
 
 It writes `Info.plist` and `PkgInfo` into the bundle. The resulting app is a
-normal double-clickable `.app`.
+normal double-clickable `.app`. For Puma, `build.sh` rewrites the minimum
+system version in the copied plist to `10.1`; for Tiger it remains `10.4`.
+
+The pure C core (`AQTScreen.c` + `AQTVT.c`) also compiles on the development
+Mac with its host compiler, so parser/screen bugs can be reproduced without a
+PowerPC VM. The AppKit app itself still has to be built on the target OS
+(the 10.1/10.4 toolchains are not available on modern macOS).
 
 ## Testing
 
@@ -364,6 +370,82 @@ the WindowServer is reachable but the desktop pasteboard service may not be.
 Copy/paste code is still exercised; test clipboard behavior from a normal
 Finder launch.
 
+### Debugging playbook
+
+These shortcuts saved the most time while debugging the Puma port:
+
+- **Reproduce core bugs headless first.** Add a tiny failing case to
+  `tests/vt_test.c` instead of chasing a GUI symptom. The resize bug in
+  `aqt_screen_resize` and the uninitialized-column bug were both pinned down
+  by feeding a known screen, resizing, and checking visible rows and newly
+  exposed cells directly. Run the test locally before touching a VM:
+  `gcc -O2 -Isrc tests/vt_test.c src/AQTScreen.c src/AQTVT.c -o /tmp/vt_test &&
+  /tmp/vt_test`.
+- **Use deterministic commands for GUI before/after checks.** Prefer
+  `clear; echo TAG`, `clear; repeat 5 ls -lg /usr/bin`, and
+  `clear; repeat 3 echo 0123456789...` (long line) over random shells. They
+  make stale output, wrapping, cursor alignment, and missing pixel columns
+  easy to spot in a screenshot. For tab lifecycle checks: run a command,
+  `Cmd+T`, run a second tagged command, `Cmd+W`, then screenshot the restored
+  single-tab layout.
+- **Never stop at "process is running".** Always read the app's stderr log
+  (`/tmp/aquaterm.log` on the 10.1 test guest). A missing selector or
+  exception can be logged and swallowed by the timer while the process stays
+  alive: we hit this with `-[AQTTerminalView getRectsBeingDrawn:count:]`, which
+  does not exist in the 10.1 AppKit. Older guests may also log unrelated `pbs`
+  / `RulebookServer` warnings; selector exceptions and crashes are the ones
+  that matter.
+- **Keep temporary instrumentation simple and remove it.** On Puma prefer
+  plain `NSLog` with ivars/frames (`bounds`, `dirty`, `cols`, `rows`) and
+  guard it with `getenv(...)`. `CGContextGetClipBoundingBox` and
+  `NSRectFromCGRect` are not available in the 10.1 SDK and
+  `getRectsBeingDrawn:count:` throws at runtime. Before committing, `grep`
+  for debug environment variables (e.g. `AQT_DEBUG_DRAW`,
+  `AQT_DEBUG_FULLFILL`) and remove them; don't leave a `needsFullRedraw`
+  experiment in the release path.
+- **Measure idle CPU with a delta, not a snapshot.** `ps -o %cpu` is averaged
+  over the process lifetime. Record `ps -p PID -o pid,time` before and after
+  ~10 seconds of idle; e.g. `0:07.61 -> 0:07.64` is about 0.3% CPU, near idle.
+  This exposed the old Puma per-tick `/bin/ps` title lookup.
+- **For pixel/repaint bugs, check the actual screenshot pixels.** A black
+  strip can be only a few pixels wide (we saw a 21 px / 3-cell strip on the
+  right edge after tab close). Inspect the PNG, and if needed decode it with
+  Python's stdlib `struct` + `zlib` to scan rows/columns for pure-black runs
+  in the terminal content area; don't rely only on the window looking mostly
+  white at a glance.
+- **Verify the fix against the same sequence, not just a fresh launch.**
+  Relaunching hides stale-frame bugs; rerun the exact tab/close or resize
+  sequence, wait for the app to settle, and capture a new screenshot.
+
+### Puma 10.1 compatibility notes
+
+- Prefer direct drawing/invalidation over trying to make 10.4 AppKit calls
+  behave. On Puma, a terminal view that grew while detached from the window
+  was not reliably repainted on reattach; `AQTWindowController` explicitly
+  calls `setNeedsDisplay:YES` + `displayIfNeeded` on the active root view and
+  window after showing/closing a tab. Delayed selector workarounds were not
+  needed in the final code and were removed.
+- Newly exposed cells after resize were the real source of black vertical
+  strips: `calloc` zeroes fill fields with 0, which is palette colour 0
+  (black), not the default background. `AQTScreen` now initializes exposed
+  columns and blank lines with `fg = bg = AQT_COLOR_DEFAULT`; keep that
+  invariant when changing line allocation/resize.
+- Puma's Quartz Mono advance (`6.6pt` at 11pt Monaco) does not match AppKit's
+  rounded cell width (`7pt`). Puma ASCII text is drawn with
+  `CGContextShowTextAtPoint` and `CGContextSetCharacterSpacing(cg, cellW -
+  advance)` (measured once per font) so glyphs land on the grid. Non-ASCII,
+  wide, box/block, selection, and caret paths still use the existing AppKit
+  drawing.
+- Puma title updates read `KERN_PROCARGS` directly instead of spawning
+  `/bin/ps` every 0.6 s. The buffer contains possible junk/NULs before the
+  executable path; scan for the argument block, skip environment entries
+  (containing `=`), and fall back to the shell/OSC title when the lookup
+  fails.
+- On Puma `NSTabView` cannot be hidden. With one tab its type is
+  `NSNoTabsNoBorder` and it fills the content view; switch back for multiple
+  tabs. Newly exposed columns and the reattached page both need the resize +
+  display handling above.
+
 ### Puma GUI testing over SSH
 
 The Puma (10.1) guest has no `screencapture` or accessibility scripting, and
@@ -407,7 +489,82 @@ Launch the app detached from SSH with its output redirected (Puma's shell is
 Puma's old `scp` does not truncate an existing destination file: copying over
 a longer file leaves its old tail appended and breaks the next build. Always
 `rm -f` the target on the guest before `scp`, and compare `wc -c` on both
-sides afterwards.
+sides afterwards. The same applies to the Puma `tar` upload used to deploy
+the app or source tree.
+
+**SSH/build loop used on Puma.** The 10.1 guest runs OpenSSH 2.9p2, so keep
+the legacy negotiation options and a persistent master socket for repeated
+commands:
+
+```sh
+sshpass -p "$PW" ssh -M -S /tmp/puma.sock -o ControlPersist=3600 \
+  -o KexAlgorithms=diffie-hellman-group-exchange-sha1,diffie-hellman-group1-sha1 \
+  -o HostKeyAlgorithms=ssh-rsa -o Ciphers=aes128-cbc \
+  -o StrictHostKeyChecking=no -f -N user@host
+```
+
+If commands hang, kill stale local `ssh`/master processes, remove the socket,
+and recreate the master; don't leave old background SSH commands running.
+Compile on the guest with `cd ~/Development && ./build.sh 10.1` (it uses
+Puma's system `cc` and needs no SDK). Launch the app detached with its log
+redirected (`tcsh`, so use `>&`, not `2>&1`):
+
+```sh
+ssh ... 'cd ~/Development && ./build/AquaTerm.app/Contents/MacOS/AquaTerm >& /tmp/aquaterm.log'
+```
+
+Find the pid with `ps axww | grep "MacOS/AquaTerm" | grep -v grep` (Puma `ps`
+lacks `-ef`). Puma's `sendkeys` needs the app to be frontmost and a short
+settle delay before/after commands; `{cmd+shift+3}` can take several seconds
+to finish writing `~/Desktop/Picture N.tiff`. Wait ~7 s and check the file is
+non-empty before copying it to a space-free name and fetching it.
+
+**Cleanup and old-tool gotchas on 10.1.** Puma's `find` has no `-maxdepth`, so
+delete screenshots with
+`find ~/Desktop -name "Picture *.tiff" -exec rm -f {} \;` rather than trying
+to nest escaped globs through `tcsh` and `ssh` quotes (backslashes before
+spaces get eaten). Avoid a failing `kill` of a nonexistent pid in a tcsh
+one-liner; it can stop the rest of the command line — wrap cleanup in
+`sh -c` or kill only the live pids. When tarring from the modern Mac, use
+`COPYFILE_DISABLE=1 tar czf ...` to avoid `._*` AppleDouble files and
+`PaxHeader` directories; remove the remote tarball after extracting it.
+Clean up test PIDs, temp logs, and `Picture *.tiff` files after validation.
+
+**Other PowerPC 10.1 host (G3 iMac).** The G3 test machine has no developer
+tools (`gcc`/`make` missing), so it can run the Puma-built PPC app but cannot
+build it. In our session `tools/puma-sendkeys.c` returned success but
+synthetic key events did not reach Terminal or AquaTerm and no screenshot was
+produced; treat automated GUI input as validated on the Puma VM only unless
+retested on that host. For copy-only deployment, make a clean tar with
+`COPYFILE_DISABLE=1` and install `AquaTerm.app` under `/Applications`.
+
+## Release checklist
+
+1. Update `Info.plist` (`CFBundleVersion` and `CFBundleShortVersionString`),
+   refresh README/release notes if needed, run the C tests, and commit with
+   the project's author/committer convention.
+2. Build both targets on their real OSes: `./build.sh 10.4` on Tiger
+   (PowerBook G4, 10.4.11, gcc 4.0.1 + `MacOSX10.4u.sdk`) and
+   `./build.sh 10.1` on Puma. Kill a running old copy first if it holds
+   `build/AquaTerm.app`. Confirm the packaged plist has the new version and
+   `LSMinimumSystemVersion` `10.4` (Tiger) or `10.1` (Puma).
+3. Stage each `AquaTerm.app` at the zip root and package with executable
+   permissions preserved, e.g.
+   `(cd staging/tiger && zip -qrX ../AquaTerm-X.Y-tiger-ppc.zip AquaTerm.app)`.
+   Keep only the `.app` contents (no `.DS_Store`, `__MACOSX`, or `._*`).
+   Verify with `zipinfo -l` (binary is `-rwxr-xr-x`), `shasum -a 256`, and
+   `unzip -p ... AquaTerm.app/Contents/Info.plist | grep -E '<string>(X\.Y|10\.)'`.
+4. Create an annotated tag on the release commit:
+   `git tag -a vX.Y -m "AquaTerm X.Y"`, then push both `master` and the tag.
+5. Publish with `gh release create vX.Y --repo tux-linux/AquaTerm --verify-tag
+   --title "AquaTerm X.Y" --notes-file notes.md
+   AquaTerm-X.Y-tiger-ppc.zip AquaTerm-X.Y-puma-ppc.zip`. Include both
+   SHA-256 sums and the `compare/vPREV...vX.Y` link in the notes. The asset
+   names omit the leading `v` from the tag (`AquaTerm-1.3-tiger-ppc.zip` for
+   tag `v1.3`).
+6. Verify the published release: `gh release list`, `gh release view vX.Y
+   --json ...`, re-download the assets with `gh release download`, and check
+   the checksums/plists. A non-draft, non-prerelease release becomes Latest.
 
 ## Future work
 
