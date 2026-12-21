@@ -22,12 +22,15 @@
     id<AQTSessionDelegate> delegate;
     NSString *title;
     NSString *shellPath;
+    NSString *workingDirectory;
     int cols, rows;
     pid_t titlePid;
     NSString *processTitleCache;
 }
 - (id)initWithShell:(NSString *)shell cols:(int)c rows:(int)r
            scrollback:(int)sb;
+- (id)initWithShell:(NSString *)shell cols:(int)c rows:(int)r
+           scrollback:(int)sb workingDirectory:(NSString *)dir;
 - (AQTVT *)vtPtr;
 - (AQTScreen *)screen;
 - (void)resizeCols:(int)c rows:(int)r;
@@ -43,5 +46,6 @@
 - (BOOL)isAlive;
 - (BOOL)isBusy;
 - (void)stop;
+- (void)terminateSilently;
 - (void)setDelegate:(id<AQTSessionDelegate>)d;
 @end

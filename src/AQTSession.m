@@ -1,5 +1,6 @@
 #import "AQTSession.h"
 #import "AQTCompat.h"
+#import "AQTConfig.h"
 #import <util.h>
 #import <sys/ioctl.h>
 #import <sys/select.h>
@@ -48,7 +49,7 @@ static void cb_clipboard(void *ctx, const char *b64, int selection)
     NSString *str;
     NSPasteboard *pb;
     (void)ctx; (void)selection;
-    if (![[NSUserDefaults standardUserDefaults] boolForKey:@"AQTAllowOSC52"])
+    if (![[AQTUserDefaults() objectForKey:@"AQTAllowOSC52"] boolValue])
         return;
     raw = b64_decode(b64, &len);
     if (!raw) return;
@@ -161,10 +162,18 @@ static NSString *puma_process_command(pid_t pid)
 - (id)initWithShell:(NSString *)shell cols:(int)c rows:(int)r
            scrollback:(int)sb
 {
+    return [self initWithShell:shell cols:c rows:r scrollback:sb
+              workingDirectory:nil];
+}
+
+- (id)initWithShell:(NSString *)shell cols:(int)c rows:(int)r
+           scrollback:(int)sb workingDirectory:(NSString *)dir
+{
     self = [super init];
     if (!self) return nil;
     if (!shell || ![shell length]) shell = @"/bin/bash";
     shellPath = [shell copy];
+    workingDirectory = dir ? [dir copy] : nil;
     cols = c; rows = r;
     aqt_vt_init(&vt, c, r, sb);
     vt.ctx = self;
@@ -182,6 +191,7 @@ static NSString *puma_process_command(pid_t pid)
     {
         struct winsize ws;
         char *shellC = strdup([shellPath fileSystemRepresentation]);
+        char *cwdC = workingDirectory ? strdup([workingDirectory fileSystemRepresentation]) : NULL;
         ws.ws_row = (unsigned short)r;
         ws.ws_col = (unsigned short)c;
         ws.ws_xpixel = 0;
@@ -212,7 +222,11 @@ static NSString *puma_process_command(pid_t pid)
             setenv("TERM_PROGRAM_VERSION", "1.0", 1);
             if (!getenv("LANG") && !getenv("LC_ALL") && !getenv("LC_CTYPE"))
                 setenv("LANG", "en_US.UTF-8", 1);
-            if (home) chdir(home);
+            if (cwdC && cwdC[0]) {
+                if (chdir(cwdC) != 0 && home) chdir(home);
+            } else if (home) {
+                chdir(home);
+            }
             {
                 char *argv[2];
                 argv[0] = login;
@@ -222,6 +236,7 @@ static NSString *puma_process_command(pid_t pid)
             _exit(127);
         }
         free(shellC);
+        if (cwdC) free(cwdC);
         if (childPID < 0) {
             aqt_vt_free(&vt);
             [writeLock release];
@@ -400,6 +415,23 @@ static NSString *puma_process_command(pid_t pid)
     if (stopping) return;
     stopping = 1;
     if (alive && childPID > 0) kill(childPID, SIGHUP);
+    if (wakeWrite >= 0) {
+        char c = 'x';
+        write(wakeWrite, &c, 1);
+    }
+}
+
+- (void)terminateSilently
+{
+    pid_t fg = -1;
+    if (stopping) return;
+    stopping = 1;
+    if (masterFD >= 0) fg = tcgetpgrp(masterFD);
+    if (fg > 0) kill(-fg, SIGKILL);
+    if (childPID > 0) {
+        if (fg != childPID) kill(-childPID, SIGKILL);
+        kill(childPID, SIGKILL);
+    }
     if (wakeWrite >= 0) {
         char c = 'x';
         write(wakeWrite, &c, 1);
@@ -616,6 +648,7 @@ static NSString *puma_process_command(pid_t pid)
     [pending release];
     [title release];
     [shellPath release];
+    [workingDirectory release];
     [processTitleCache release];
     [super dealloc];
 }

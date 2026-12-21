@@ -11,6 +11,7 @@
 
 #ifdef AQT_PUMA
 NSString *AQTTrimString(NSString *s);
+#ifndef AQT_EMBEDDED
 void AQTPrepareMainThreadDispatcher(void);
 
 @interface NSObject (AQTPumaMainThread)
@@ -18,6 +19,15 @@ void AQTPrepareMainThreadDispatcher(void);
                          withObject:(id)anArgument
                       waitUntilDone:(BOOL)wait;
 @end
+#else
+/* Embedding host supplies the Puma main-thread dispatcher. */
+void AQTPrepareMainThreadDispatcher(void);
+@interface NSObject (AQTEmbeddedPumaMainThread)
+- (void)performSelectorOnMainThread:(SEL)aSelector
+                         withObject:(id)anArgument
+                      waitUntilDone:(BOOL)wait;
+@end
+#endif
 #endif
 
 #endif

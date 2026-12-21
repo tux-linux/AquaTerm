@@ -1,6 +1,7 @@
 #import "AQTTerminalView.h"
 #import "AQTSession.h"
 #import "AQTTheme.h"
+#import "AQTConfig.h"
 #import "AQTCompat.h"
 #import <math.h>
 #import <stdlib.h>
@@ -111,13 +112,13 @@ static float cg_mono_advance(NSFont *f)
 - (id)initWithFrame:(NSRect)frame session:(AQTSession *)s
            delegate:(id<AQTTerminalViewDelegate>)d
 {
-    NSUserDefaults *defs;
+    id defs;
     NSString *tn;
     NSString *fn;
     float fs;
     self = [super initWithFrame:frame];
     if (!self) return nil;
-    defs = [NSUserDefaults standardUserDefaults];
+    defs = AQTUserDefaults();
     tn = [defs stringForKey:@"AQTThemeName"];
     fn = [defs stringForKey:@"AQTFontName"];
     fs = [defs floatForKey:@"AQTFontSize"];
@@ -549,7 +550,7 @@ static float cg_mono_advance(NSFont *f)
 
 - (void)applyPreferences
 {
-    NSUserDefaults *defs = [NSUserDefaults standardUserDefaults];
+    id defs = AQTUserDefaults();
     NSString *tn = [defs stringForKey:@"AQTThemeName"];
     NSString *fn = [defs stringForKey:@"AQTFontName"];
     NSString *fw = [defs stringForKey:@"AQTFontWeight"];

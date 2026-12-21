@@ -34,6 +34,7 @@ COMMON_SOURCES="src/main.m \
     src/AQTTabBarView.m \
     src/AQTSplitView.m \
     src/AQTTheme.m \
+    src/AQTConfig.m \
     src/AQTScreen.c \
     src/AQTVT.c"
 

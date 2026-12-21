@@ -1,5 +1,6 @@
 #import "AQTTheme.h"
 #import "AQTCompat.h"
+#import "AQTConfig.h"
 
 static NSColor *rgb(float r, float g, float b)
 {
@@ -62,43 +63,15 @@ static NSMutableDictionary *gThemeCache = nil;
 
 + (NSString *)themesDirectory
 {
-    NSString *base;
     NSString *appDir;
     NSString *themes;
     NSFileManager *fm = [NSFileManager defaultManager];
 
-#ifdef AQT_PUMA
-    {
-        NSArray *paths = NSSearchPathForDirectoriesInDomains(
-            NSLibraryDirectory, NSUserDomainMask, YES);
-        if ([paths count] > 0)
-            base = [[paths objectAtIndex:0]
-                stringByAppendingPathComponent:@"Application Support"];
-        else
-            base = [@"~/Library/Application Support"
-                stringByExpandingTildeInPath];
-    }
-#else
-    {
-        NSArray *paths = NSSearchPathForDirectoriesInDomains(
-            NSApplicationSupportDirectory, NSUserDomainMask, YES);
-        if ([paths count] > 0)
-            base = [paths objectAtIndex:0];
-        else
-            base = [@"~/Library/Application Support"
-                stringByExpandingTildeInPath];
-    }
-#endif
-
-    appDir = [base stringByAppendingPathComponent:@"AquaTerm"];
+    appDir = AQTConfigBaseDirectory();
     themes = [appDir stringByAppendingPathComponent:@"Themes"];
 
-    if (![fm fileExistsAtPath:base])
-        [fm createDirectoryAtPath:base attributes:nil];
-    if (![fm fileExistsAtPath:appDir])
-        [fm createDirectoryAtPath:appDir attributes:nil];
-    if (![fm fileExistsAtPath:themes])
-        [fm createDirectoryAtPath:themes attributes:nil];
+    AQTEnsureDirectory(appDir);
+    AQTEnsureDirectory(themes);
 
     {
         NSString *readme = [themes stringByAppendingPathComponent:@"README.txt"];

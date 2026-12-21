@@ -18,6 +18,7 @@ NSString *AQTTrimString(NSString *s)
     return [s substringWithRange:NSMakeRange(start, end - start)];
 }
 
+#ifndef AQT_EMBEDDED
 @interface AQTMainWork : NSObject {
     id target;
     SEL selector;
@@ -108,5 +109,7 @@ static void aqt_enqueue_main(id target, SEL selector, id argument)
     aqt_enqueue_main(self, aSelector, anArgument);
 }
 @end
+
+#endif /* !AQT_EMBEDDED */
 
 #endif
