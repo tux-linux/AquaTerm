@@ -1,0 +1,3 @@
+OpenSSH 10.6p2
+Target: Mac OS X 10.4 (Tiger), PowerPC
+Static crypto: OpenSSL 3.x (MacPorts), zlib 1.3.1, libMacportsLegacySupport

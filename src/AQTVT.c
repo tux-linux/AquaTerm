@@ -153,6 +153,16 @@ static void vt_control(AQTVT *vt, unsigned char b)
 }
 
 
+static void vt_mark_screen_dirty(AQTScreen *s)
+{
+    int i;
+    for (i = 0; i < s->count; i++) {
+        AQTLine *line = aqt_screen_line_at(s, i);
+        if (line) line->dirty = 1;
+    }
+    s->dirty = 1;
+}
+
 static void vt_set_alt(AQTVT *vt, int on)
 {
     if (on && vt->scr == &vt->main) {
@@ -160,8 +170,12 @@ static void vt_set_alt(AQTVT *vt, int on)
         aqt_screen_clear(&vt->alt);
         vt->alt.cursorRow = 0;
         vt->alt.cursorCol = 0;
+        vt_mark_screen_dirty(&vt->alt);
     } else if (!on && vt->scr == &vt->alt) {
         vt->scr = &vt->main;
+        /* Restore the main screen fully: rows are otherwise clean and the
+           view will keep showing the alternate screen's pixels. */
+        vt_mark_screen_dirty(&vt->main);
     }
 }
 
@@ -367,7 +381,11 @@ static void vt_csi_dispatch(AQTVT *vt, unsigned char final)
         }
         break;
     }
-    case 'm': vt_sgr(vt); break;
+    case 'm':
+        /* Only plain SGR; e.g. CSI > 4;1 m is xterm modifyOtherKeys and
+           must not be parsed as underline+bold. */
+        if (vt->privateMark == 0 && vt->intermediate == 0) vt_sgr(vt);
+        break;
     case 'n':
         n = pv(vt, 0);
         if (n == 5) vt_write(vt, "\033[0n");
@@ -385,15 +403,33 @@ static void vt_csi_dispatch(AQTVT *vt, unsigned char final)
             else if (n == 6) { vt->cursorStyle = 2; vt->cursorBlink = 0; }
         }
         break;
-    case 'r': {
-        int top = pv1(vt, 0) - 1;
-        int bottom = (vt->nparams > 1 && vt->params[1] > 0)
-                     ? vt->params[1] - 1 : s->rows - 1;
-        aqt_screen_set_scroll_region(s, top, bottom);
+    case 'r':
+        if (vt->privateMark == 0) {
+            int top = pv1(vt, 0) - 1;
+            int bottom = (vt->nparams > 1 && vt->params[1] > 0)
+                         ? vt->params[1] - 1 : s->rows - 1;
+            aqt_screen_set_scroll_region(s, top, bottom);
+        } else if (vt->privateMark == '?') {
+            /* CSI ? Pm r restores saved DEC private modes; it is not a
+               top/bottom scroll-margin reset.  Progress spinners such as
+               Homebrew's use ?7s/?7r around a no-wrap progress line. */
+            for (i = 0; i < vt->nparams; i++)
+                if (vt->params[i] == 7) s->autowrap = s->savedAutowrap;
+        }
         break;
-    }
-    case 's': aqt_screen_save_cursor(s); break;
-    case 'u': aqt_screen_restore_cursor(s); break;
+    case 's':
+        if (vt->privateMark == 0)
+            aqt_screen_save_cursor(s);
+        else if (vt->privateMark == '?') {
+            for (i = 0; i < vt->nparams; i++)
+                if (vt->params[i] == 7) s->savedAutowrap = s->autowrap;
+        }
+        break;
+    case 'u':
+        /* CSI u restores the cursor; CSI ? u is the Kitty keyboard protocol
+           query and must not touch the saved cursor. */
+        if (vt->privateMark == 0) aqt_screen_restore_cursor(s);
+        break;
     case 't':
         if (pv(vt, 0) == 18)
             vt_writef(vt, "\033[8;%d;%dt", s->rows, s->cols);

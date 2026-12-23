@@ -1,0 +1,3 @@
+OpenSSH 10.6p2
+Target: Mac OS X 10.1 (Puma), PowerPC
+Static crypto: LibreSSL 4.4.1, zlib 1.3.1

@@ -36,6 +36,11 @@ int main(void) {
     feed(&vt, "\033[38;2;1;2;3mY");
     c = cell(&vt, 0, 6); CHECK(c && AQT_IS_RGB(c->fg) && (c->fg & 0xFF) == 3, "truecolor");
 
+    feed(&vt, "\033[>4;1m\033[>4;0m\033[4mU\033[0m");
+    c = cell(&vt, 0, 7);
+    CHECK(c && c->ch[0] == 'U' && (c->attrs & AQT_ATTR_BOLD) == 0 &&
+          (c->attrs & AQT_ATTR_UNDERLINE), "private CSI m does not alter SGR");
+
     feed(&vt, "\033[2;3HZ");
     c = cell(&vt, 1, 2); CHECK(c && c->ch[0] == 'Z', "CUP");
 
@@ -56,6 +61,39 @@ int main(void) {
     c = cell(&vt, 0, 0); CHECK(c && c->ch[0] == 'A', "alt screen write");
     feed(&vt, "\033[?1049l");
     CHECK(aqt_vt_screen(&vt) == &vt.main, "leave alt screen");
+    {
+        AQTScreen *ms = &vt.main;
+        int r, allDirty = 1;
+        for (r = 0; r < ms->rows; r++) {
+            AQTLine *l = aqt_screen_line_at(ms, ms->count - ms->rows + r);
+            if (!l || !l->dirty) allDirty = 0;
+        }
+        CHECK(allDirty, "leaving alt screen marks main rows dirty");
+    }
+
+    feed(&vt, "\033[1;1H\033[2;3H\033[s\033[4;5H\033[?u");
+    CHECK(vt.scr->cursorRow == 3 && vt.scr->cursorCol == 4,
+          "kitty keyboard query leaves cursor alone");
+    feed(&vt, "\033[u");
+    CHECK(vt.scr->cursorRow == 1 && vt.scr->cursorCol == 2,
+          "CSI u restores cursor");
+
+    {
+        AQTVT vp;
+        aqt_vt_init(&vp, 10, 5, 10);
+        feed(&vp, "\033[2;3H\033[s\033[4;5H\033[?7s\033[?7l\033[?7h\033[?7r");
+        CHECK(vp.scr->cursorRow == 3 && vp.scr->cursorCol == 4,
+              "CSI ?7s/?7r leaves cursor alone");
+        CHECK(vp.scr->top == 0 && vp.scr->bottom == 4,
+              "CSI ?7r does not set a scroll region");
+        CHECK(vp.scr->autowrap == 1, "CSI ?7r restores saved autowrap");
+        feed(&vp, "\033[u");
+        CHECK(vp.scr->cursorRow == 1 && vp.scr->cursorCol == 2,
+              "CSI ?7s does not overwrite saved cursor");
+        feed(&vp, "\033[?7l\033[?7s\033[?7h\033[?7r");
+        CHECK(vp.scr->autowrap == 0, "CSI ?7r restores saved autowrap off");
+        aqt_vt_free(&vp);
+    }
 
     {
         AQTVT v2;
@@ -141,7 +179,61 @@ int main(void) {
                   nc->bg == AQT_COLOR_DEFAULT,
                   "resize initializes newly exposed columns");
         }
+        {
+            uint64_t prev = 0;
+            int ordered = 1;
+            for (r = 0; r < s->count; r++) {
+                AQTLine *l = aqt_screen_line_at(s, r);
+                if (!l || (r > 0 && l->seq <= prev)) ordered = 0;
+                if (l) prev = l->seq;
+            }
+            CHECK(ordered, "resize keeps line sequence numbers increasing");
+        }
         aqt_vt_free(&v8);
+    }
+
+    {
+        AQTVT v9;
+        AQTScreen *s;
+        AQTLine *l;
+        char *sel;
+        int i;
+        aqt_vt_init(&v9, 10, 2, 5);
+        for (i = 0; i < 10; i++)
+            feed(&v9, "\xf0\x9d\x90\x80"); /* U+1D400, width 1, len 2 */
+        s = aqt_vt_screen(&v9);
+        l = aqt_screen_visible_line(s, 0, 0);
+        sel = aqt_screen_copy_selection(s, l->seq, 0, l->seq, s->cols - 1);
+        CHECK(sel && strlen(sel) == 40, "selection copies non-BMP cells");
+        free(sel);
+        aqt_vt_free(&v9);
+    }
+
+    {
+        AQTVT v10;
+        AQTScreen *s;
+        AQTLine *first, *last;
+        char *sel;
+        int i;
+        uint64_t prev = 0;
+        int ordered = 1;
+        aqt_vt_init(&v10, 10, 3, 20);
+        for (i = 0; i < 30; i++) feed(&v10, "x\r\n");
+        aqt_vt_resize(&v10, 10, 4);
+        s = aqt_vt_screen(&v10);
+        for (i = 0; i < s->count; i++) {
+            AQTLine *l = aqt_screen_line_at(s, i);
+            if (!l || (i > 0 && l->seq <= prev)) ordered = 0;
+            if (l) prev = l->seq;
+        }
+        CHECK(ordered, "resized scrollback lines keep increasing seq");
+        first = aqt_screen_visible_line(s, 0, 0);
+        last = aqt_screen_visible_line(s, 0, s->rows - 1);
+        sel = aqt_screen_copy_selection(s, first->seq, 0,
+                                        last->seq, s->cols - 1);
+        CHECK(sel != NULL, "selection after resize does not crash");
+        free(sel);
+        aqt_vt_free(&v10);
     }
 
     aqt_vt_free(&vt);

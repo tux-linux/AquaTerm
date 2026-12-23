@@ -25,6 +25,47 @@
 
 static const char *b64_decode(const char *in, int *outLen);
 
+#define AQT_DEFAULT_PATH "/usr/bin:/bin:/usr/sbin:/sbin"
+
+/* Prepend the app's bundled command directory (Contents/Resources/bin) to
+   PATH for the shell and everything it starts.  Returns a malloc'd string,
+   or NULL when this app has no bundled bin directory (for example an
+   embedding host that opens sessions without shipping OpenSSH).  On success
+   optionally also returns a malloc'd copy of the bin directory itself. */
+static char *bundle_path_with_prepended_bin(char **binPathOut)
+{
+    NSString *resources = [[NSBundle mainBundle] resourcePath];
+    NSString *bin;
+    NSString *ssh;
+    const char *binC;
+    const char *oldPath;
+    char *result;
+    size_t len;
+
+    if (binPathOut) *binPathOut = NULL;
+    if (!resources || ![resources length]) return NULL;
+    bin = [resources stringByAppendingPathComponent:@"bin"];
+    if (!bin || ![bin length]) return NULL;
+    ssh = [bin stringByAppendingPathComponent:@"ssh"];
+    if (!ssh || access([ssh fileSystemRepresentation], X_OK) != 0)
+        return NULL;
+    oldPath = getenv("PATH");
+    if (!oldPath || !*oldPath) oldPath = AQT_DEFAULT_PATH;
+    binC = [bin fileSystemRepresentation];
+    if (binPathOut) {
+        *binPathOut = strdup(binC);
+        if (!*binPathOut) return NULL;
+    }
+    len = strlen(binC) + 1 + strlen(oldPath) + 1;
+    result = (char *)malloc(len);
+    if (!result) {
+        if (binPathOut) { free(*binPathOut); *binPathOut = NULL; }
+        return NULL;
+    }
+    snprintf(result, len, "%s:%s", binC, oldPath);
+    return result;
+}
+
 static void cb_write(void *ctx, const char *data, int len)
 {
     [(AQTSession *)ctx writeBytes:data length:len];
@@ -192,6 +233,8 @@ static NSString *puma_process_command(pid_t pid)
         struct winsize ws;
         char *shellC = strdup([shellPath fileSystemRepresentation]);
         char *cwdC = workingDirectory ? strdup([workingDirectory fileSystemRepresentation]) : NULL;
+        char *binPathC = NULL;
+        char *pathC = bundle_path_with_prepended_bin(&binPathC);
         ws.ws_row = (unsigned short)r;
         ws.ws_col = (unsigned short)c;
         ws.ws_xpixel = 0;
@@ -201,10 +244,19 @@ static NSString *puma_process_command(pid_t pid)
             char login[512];
             const char *base;
             const char *home = getenv("HOME");
-            int fd;
+            int fd, is_fish;
             base = strrchr(shellC, '/');
             base = base ? base + 1 : shellC;
-            snprintf(login, sizeof(login), "-%s", base);
+            is_fish = (strcmp(base, "fish") == 0 ||
+                       strcmp(base, "fish-orig") == 0);
+            /* tcsh/csh login scripts (e.g. /etc/csh.login on 10.1) replace
+               PATH, discarding the bundled bin directory.  Start them as
+               non-login interactive shells so the inherited PATH survives;
+               they still read /etc/csh.cshrc and ~/.tcshrc. */
+            if (strcmp(base, "tcsh") == 0 || strcmp(base, "csh") == 0)
+                snprintf(login, sizeof(login), "%s", base);
+            else
+                snprintf(login, sizeof(login), "-%s", base);
             for (fd = 3; fd < 256; fd++) close(fd);
             signal(SIGINT, SIG_DFL);
             signal(SIGQUIT, SIG_DFL);
@@ -220,6 +272,9 @@ static NSString *puma_process_command(pid_t pid)
             setenv("COLORTERM", "truecolor", 1);
             setenv("TERM_PROGRAM", "AquaTerm", 1);
             setenv("TERM_PROGRAM_VERSION", "1.0", 1);
+            if (pathC) setenv("PATH", pathC, 1);
+            if (is_fish && binPathC)
+                setenv("AQT_BUNDLED_BIN", binPathC, 1);
             if (!getenv("LANG") && !getenv("LC_ALL") && !getenv("LC_CTYPE"))
                 setenv("LANG", "en_US.UTF-8", 1);
             if (cwdC && cwdC[0]) {
@@ -228,15 +283,27 @@ static NSString *puma_process_command(pid_t pid)
                 chdir(home);
             }
             {
-                char *argv[2];
+                char *argv[4];
                 argv[0] = login;
-                argv[1] = NULL;
+                if (is_fish && binPathC) {
+                    /* fish applies fish_user_paths/config.fish during startup;
+                       re-prepend the bundled bin after that so it wins over
+                       /usr/bin and /opt/local/bin on Tiger. */
+                    argv[1] = "--init-command";
+                    argv[2] = "set -gx PATH \"$AQT_BUNDLED_BIN\" $PATH; "
+                              "set -e AQT_BUNDLED_BIN";
+                    argv[3] = NULL;
+                } else {
+                    argv[1] = NULL;
+                }
                 execv(shellC, argv);
             }
             _exit(127);
         }
         free(shellC);
         if (cwdC) free(cwdC);
+        if (binPathC) free(binPathC);
+        if (pathC) free(pathC);
         if (childPID < 0) {
             aqt_vt_free(&vt);
             [writeLock release];

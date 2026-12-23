@@ -64,8 +64,23 @@ if [ "$TARGET" = "10.1" ]; then
     # 10.1 ignores this key, but set it correctly for documentation.
     sed 's#<string>10\.4</string>#<string>10.1</string>#' \
         Info.plist > "$APP/Contents/Info.plist"
+    OPENSSH_BUNDLE="vendor/openssh/puma"
+else
+    OPENSSH_BUNDLE="vendor/openssh/tiger"
 fi
 printf 'APPL????' > "$APP/Contents/PkgInfo"
+
+if [ -d "$OPENSSH_BUNDLE/bin" ]; then
+    mkdir -p "$APP/Contents/Resources/bin"
+    cp "$OPENSSH_BUNDLE/bin/"* "$APP/Contents/Resources/bin/"
+    chmod 755 "$APP/Contents/Resources/bin/"*
+else
+    echo "warning: $OPENSSH_BUNDLE/bin not found; building without bundled OpenSSH" >&2
+fi
+if ls "$OPENSSH_BUNDLE"/LICENSE* >/dev/null 2>&1; then
+    mkdir -p "$APP/Contents/Resources/openssh"
+    cp "$OPENSSH_BUNDLE"/LICENSE* "$APP/Contents/Resources/openssh/"
+fi
 
 echo "Compiling AquaTerm for $LABEL..."
 $CC $CFLAGS -Isrc $PLATFORM_FLAGS \

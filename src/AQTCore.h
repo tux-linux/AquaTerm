@@ -68,6 +68,7 @@ typedef struct {
     uint8_t *tabs;
 
     int savedRow, savedCol, savedOrigin, savedWrapPending;
+    int savedAutowrap;
     uint32_t savedFg, savedBg;
     uint16_t savedAttrs;
 } AQTScreen;

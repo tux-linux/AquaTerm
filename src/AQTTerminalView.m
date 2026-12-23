@@ -823,7 +823,8 @@ static float cg_mono_advance(NSFont *f)
 static BOOL is_graphic_char(uint16_t ch)
 {
     return (ch >= 0x2500 && ch <= 0x259F) ||
-           (ch >= 0x23BA && ch <= 0x23BD);
+           (ch >= 0x23BA && ch <= 0x23BD) ||
+           (ch >= 0x2800 && ch <= 0x28FF);
 }
 
 static void hseg(NSRect r, float x1, float x2, float y, float t, NSColor *c)
@@ -865,6 +866,22 @@ static void draw_box_char(uint16_t ch, NSRect r, NSColor *c)
     float cx = w / 2.0f, cy = h / 2.0f;
     float t = 1.0f;
     BOOL heavy = NO;
+
+    if (ch >= 0x2800 && ch <= 0x28FF) {
+        unsigned int bits = (unsigned int)(ch - 0x2800);
+        float dw = w / 4.0f, dh = h / 8.0f;
+        float xl = w / 4.0f - dw / 2.0f;
+        float xr = 3.0f * w / 4.0f - dw / 2.0f;
+        int row;
+        for (row = 0; row < 4; row++) {
+            float y = ((float)(2 * row + 1) / 8.0f) * h - dh / 2.0f;
+            int leftBit = (row == 3) ? 6 : row;
+            int rightBit = (row == 3) ? 7 : row + 3;
+            if (bits & (1u << leftBit)) fill_part(r, xl, y, dw, dh, c);
+            if (bits & (1u << rightBit)) fill_part(r, xr, y, dw, dh, c);
+        }
+        return;
+    }
 
     if (ch >= 0x23BA && ch <= 0x23BD) {
         float y = (ch == 0x23BA) ? h - 1.0f : (ch == 0x23BB) ? h * 0.66f :
@@ -916,6 +933,24 @@ static void draw_box_char(uint16_t ch, NSRect r, NSColor *c)
     if (ch >= 0x2550) t = 2.0f;
     if (heavy) t = 2.0f;
 
+    /* Half-line box drawing characters (often used for rounded prompt
+       borders and TUI frames). */
+    switch (ch) {
+    case 0x2574: hseg(r, 0, cx, cy, 1.0f, c); return;
+    case 0x2575: vseg(r, cx, cy, h, 1.0f, c); return;
+    case 0x2576: hseg(r, cx, w, cy, 1.0f, c); return;
+    case 0x2577: vseg(r, cx, 0, cy, 1.0f, c); return;
+    case 0x2578: hseg(r, 0, cx, cy, 2.0f, c); return;
+    case 0x2579: vseg(r, cx, cy, h, 2.0f, c); return;
+    case 0x257A: hseg(r, cx, w, cy, 2.0f, c); return;
+    case 0x257B: vseg(r, cx, 0, cy, 2.0f, c); return;
+    case 0x257C: hseg(r, 0, cx, cy, 1.0f, c); hseg(r, cx, w, cy, 2.0f, c); return;
+    case 0x257D: vseg(r, cx, 0, cy, 1.0f, c); vseg(r, cx, cy, h, 2.0f, c); return;
+    case 0x257E: hseg(r, 0, cx, cy, 2.0f, c); hseg(r, cx, w, cy, 1.0f, c); return;
+    case 0x257F: vseg(r, cx, 0, cy, 2.0f, c); vseg(r, cx, cy, h, 1.0f, c); return;
+    default: break;
+    }
+
     switch (ch) {
     case 0x2500: case 0x2501: case 0x2550:
         hseg(r, 0, w, cy, t, c); break;
@@ -948,6 +983,17 @@ static NSString *string_for_cell(AQTCell *c)
 {
     if (c->len == 0) return nil;
     return [NSString stringWithCharacters:c->ch length:c->len];
+}
+
+static float color_luminance(NSColor *c)
+{
+    NSColor *rgb;
+    if (!c) return 0.5f;
+    rgb = [c colorUsingColorSpaceName:NSCalibratedRGBColorSpace];
+    if (!rgb) return 0.5f;
+    return 0.2126f * [rgb redComponent] +
+           0.7152f * [rgb greenComponent] +
+           0.0722f * [rgb blueComponent];
 }
 
 - (NSColor *)cellBackground:(AQTCell *)c selected:(BOOL)sel
@@ -1151,6 +1197,9 @@ static NSString *string_for_cell(AQTCell *c)
                 r.size.width = cellW * (cell->width == 2 ? 2 : 1);
                 r.size.height = cellH;
                 draw_box_char(cell->ch[0], r, fg);
+#ifdef AQT_PUMA
+                if (cg) { cgFont = nil; cgColor = nil; }
+#endif
                 c += cell->width == 2 ? 2 : 1;
                 continue;
             }
@@ -1179,8 +1228,6 @@ static NSString *string_for_cell(AQTCell *c)
                         for (i = 0; i < n; i++) textbuf[i] = (char)runbuf[i];
                         if (cgFont != f) {
                             CGContextSetTextDrawingMode(cg, kCGTextFill);
-                            CGContextSetTextMatrix(cg,
-                                CGAffineTransformMake(1, 0, 0, 1, 0, 0));
                             CGContextSelectFont(cg, [[f fontName] UTF8String],
                                                 [f pointSize],
                                                 kCGEncodingMacRoman);
@@ -1191,6 +1238,11 @@ static NSString *string_for_cell(AQTCell *c)
                             [fg set];
                             cgColor = fg;
                         }
+                        /* CGContextShowTextAtPoint advances the CG text
+                           matrix; reset it before every run or subsequent
+                           single-character runs drift across the row. */
+                        CGContextSetTextMatrix(cg,
+                            CGAffineTransformMake(1, 0, 0, 1, 0, 0));
                         CGContextShowTextAtPoint(cg,
                             pad + (float)start * cellW,
                             y - [f descender], textbuf, (size_t)n);
@@ -1260,30 +1312,56 @@ static NSString *string_for_cell(AQTCell *c)
                 float x = pad + (float)s->cursorCol * cellW;
                 float y = height - pad - inset - (float)(s->cursorRow + 1) * cellH;
                 int cs = vt->cursorStyle;
+                AQTCell *cc = &line->cells[s->cursorCol];
+                int cselS = 0, cselE = -1;
+                BOOL csel = [self selectionRangeForSeq:line->seq
+                                                 start:&cselS end:&cselE] &&
+                            s->cursorCol >= cselS && s->cursorCol <= cselE;
+                NSColor *cellBg = csel ? [theme selectionColor] :
+                    [self cellBackground:cc selected:NO];
+                NSColor *cursorFill = [theme cursorColor];
+                float bgLum, curLum;
+                if (!cellBg) cellBg = [theme background];
+                /* A TUI can paint dark cell backgrounds while the app uses
+                   the Light theme; a fixed dark cursor then disappears into
+                   the cell.  Pick a contrasting cursor colour for the cell
+                   under it, and draw the glyph in the cell background so it
+                   stays readable inside the block. */
+                bgLum = color_luminance(cellBg);
+                curLum = color_luminance(cursorFill);
+                if (bgLum - curLum < 0.35f && curLum - bgLum < 0.35f) {
+                    NSColor *cellFg = [self cellForeground:cc selected:csel];
+                    float fgLum = color_luminance(cellFg);
+                    if (bgLum - fgLum >= 0.35f || fgLum - bgLum >= 0.35f)
+                        cursorFill = cellFg;
+                    else if (bgLum < 0.5f)
+                        cursorFill = [NSColor colorWithCalibratedWhite:0.92f
+                                                                 alpha:1.0f];
+                    else
+                        cursorFill = [NSColor colorWithCalibratedWhite:0.08f
+                                                                 alpha:1.0f];
+                }
                 if (cs == 0) {
-                    [[theme cursorColor] set];
+                    [cursorFill set];
                     NSRectFill(NSMakeRect(x, y, cellW, cellH));
-                    {
-                        AQTCell *cc = &line->cells[s->cursorCol];
-                        if (cc->len && !(cc->len == 1 &&
-                            (cc->ch[0] == ' ' || cc->ch[0] == 0))) {
-                            NSString *str = string_for_cell(cc);
-                            NSFont *f = (cc->attrs & AQT_ATTR_BOLD)
-                                        ? boldFont : font;
-                            NSDictionary *a = [NSDictionary
-                                dictionaryWithObjectsAndKeys:
-                                f, NSFontAttributeName,
-                                [theme background], NSForegroundColorAttributeName,
-                                nil];
-                            [str drawAtPoint:NSMakePoint(x, y)
-                              withAttributes:a];
-                        }
+                    if (cc->len && !(cc->len == 1 &&
+                        (cc->ch[0] == ' ' || cc->ch[0] == 0))) {
+                        NSString *str = string_for_cell(cc);
+                        NSFont *f = (cc->attrs & AQT_ATTR_BOLD)
+                                    ? boldFont : font;
+                        NSDictionary *a = [NSDictionary
+                            dictionaryWithObjectsAndKeys:
+                            f, NSFontAttributeName,
+                            cellBg, NSForegroundColorAttributeName,
+                            nil];
+                        [str drawAtPoint:NSMakePoint(x, y)
+                          withAttributes:a];
                     }
                 } else if (cs == 2) {
-                    [[theme cursorColor] set];
+                    [cursorFill set];
                     NSRectFill(NSMakeRect(x, y, 2.0f, cellH));
                 } else {
-                    [[theme cursorColor] set];
+                    [cursorFill set];
                     NSRectFill(NSMakeRect(x, y, cellW, 2.0f));
                 }
             }

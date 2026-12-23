@@ -68,7 +68,13 @@ menus, and preferences are AppKit.
 - Cmd+Option+Left/Right focuses the previous/next split pane. Shift+Left and
   Shift+Right select the previous/next tab.
 - Local shells only. There is deliberately no built-in SSH launcher; type
-  `ssh` in the terminal as usual.
+  `ssh` in the terminal as usual. `AquaTerm.app` bundles a pinned current
+  OpenSSH client (`10.6p2`: `ssh`, `scp`, `sftp`, `ssh-keygen`, `ssh-agent`,
+  `ssh-add`, `ssh-keyscan`, `ssh-copy-id`) in `Contents/Resources/bin` and prepends it to
+  the shell's `PATH`, keeping it ahead after shell startup config (including
+  `tcsh`/`csh` and fish `fish_user_paths`), so the bundled tools are used
+  without changing the system installation. Crypto and zlib are statically
+  linked into the binaries; they only depend on the system `libSystem`.
 
 ### Mouse-reporting note for nvim/vim
 
@@ -87,6 +93,13 @@ Requirements:
 - Mac OS X 10.1 (PowerPC) for the Puma build.
 - Tiger build: Xcode 2.5 / gcc 4.0.1 and the `MacOSX10.4u.sdk`.
 - Puma build: the system gcc that ships with 10.1; build on the 10.1 machine.
+- Optional: `sshpass` on the modern Mac when using `AQT_SSH_PASS` with
+  `scripts/deploy-ppc.sh`.
+- OpenSSH binaries are prebuilt into `vendor/openssh/{tiger,puma}/` by
+  `tools/build-openssh.sh` (see `DEVELOPMENT.md`). Rebuild them when updating
+  OpenSSH; run the script from a modern Mac while the needed build VM is
+  reachable. Rebuilding OpenSSH also needs MacPorts' static OpenSSL/zlib on
+  Tiger and the GCC 3.3.6 toolchain on Puma; see `DEVELOPMENT.md`.
 
 The build script selects the target:
 
@@ -109,6 +122,28 @@ SDK=/path/to/MacOSX10.4u.sdk ./build.sh
 
 `build.sh` produces `build/AquaTerm.app`. Keep it anywhere; it is a normal
 double-clickable application bundle. Copy it to `/Applications` if desired.
+It copies the target's bundled OpenSSH binaries from `vendor/openssh/` into
+`Contents/Resources/bin` (and their licenses into
+`Contents/Resources/openssh`); if those binaries are absent the build warns
+and still produces an app using the system `ssh`. `scripts/deploy-ppc.sh`
+refuses to deploy without the matching OpenSSH bundle and tells you which
+`tools/build-openssh.sh --target ...` command to run.
+
+To deploy and build from a modern Mac over SSH (using the legacy SSH options
+needed by 10.1/10.4):
+
+```sh
+AQT_SSH_PASS=password sh scripts/deploy-ppc.sh nicolas@192.168.64.2  # Puma
+AQT_SSH_PASS=password sh scripts/deploy-ppc.sh nicolas@192.168.1.32  # Tiger
+```
+
+The script uploads the current source tree (including `vendor/openssh/`),
+detects Puma vs Tiger from `uname -r`, runs `./build.sh 10.1` or
+`./build.sh 10.4` there, and installs to `~/Applications/AquaTerm.app`. It
+requires the matching prebuilt OpenSSH bundle locally; if missing, run
+`tools/build-openssh.sh --target puma` or `--target tiger` first. Overrides
+include `AQT_SSH_SOCKET` (reuse an existing ControlMaster socket),
+`AQT_REMOTE_SRC`, and `AQT_REMOTE_APP_DIR`.
 
 The Puma build is a compatibility port, not a universal binary. It is
 expected to be imperfect and may be slower than the Tiger build on the same
@@ -238,6 +273,13 @@ gcc -O2 -Isrc tests/vt_test.c src/AQTScreen.c src/AQTVT.c -o /tmp/vt_test
 
 Expected output ends with `ALL TESTS PASSED`.
 
+The bundled OpenSSH compatibility patches (including the Puma 10.1 monotime
+fix for pre-1970 clocks) have their own regression test:
+
+```sh
+sh tests/openssh_puma_test.sh
+```
+
 ## Limitations
 
 - Tiger is the primary target; no attempt is made to support 10.5+ as a
@@ -255,11 +297,11 @@ Expected output ends with `ALL TESTS PASSED`.
 ## Credits
 
 This project was made with **AI assistance**. The implementation, debugging,
-and documentation were produced with **DeepSeek V4.1 Flash 1017** running in
-the [OpenCode](https://opencode.ai) coding agent, under human direction,
-design feedback, testing, and review. The terminal core, AppKit UI, and
-Tiger/Puma workarounds were iterated against real PowerPC Mac OS X 10.4.11 and
-10.1 machines.
+and documentation were produced with **DeepSeek V4.1 Flash** running in the
+[OpenCode](https://opencode.ai) coding agent, under human direction, design
+feedback, testing, and review. The terminal core, AppKit UI, and Tiger/Puma
+workarounds were iterated against real PowerPC Mac OS X 10.4.11 and 10.1
+machines.
 
 ## Layout
 
@@ -280,6 +322,11 @@ src/AQTAppDelegate.h/.m       menus, windows, demo sequence
 src/main.m                    app startup, defaults, NSApplication run loop
 Info.plist                    bundle metadata
 build.sh                      unified Tiger/Puma build script
+scripts/deploy-ppc.sh         modern-Mac SSH deploy/build/install script
+tools/build-openssh.sh        fetch and rebuild bundled OpenSSH on the VMs
+tools/openssh/                Puma/Tiger compatibility patches and licenses
+tools/puma-sendkeys.c         Puma GUI synthetic-key test helper
+vendor/openssh/{tiger,puma}/  prebuilt OpenSSH client binaries + licenses
 tests/vt_test.c               standalone parser/screen tests
 themes/Midnight Aqua.theme    sample custom theme
 ```

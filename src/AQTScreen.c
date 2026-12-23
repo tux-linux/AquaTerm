@@ -112,6 +112,7 @@ void aqt_screen_reset(AQTScreen *s)
     s->savedOrigin = 0; s->savedWrapPending = 0;
     s->savedFg = AQT_COLOR_DEFAULT; s->savedBg = AQT_COLOR_DEFAULT;
     s->savedAttrs = 0;
+    s->savedAutowrap = 1;
     memset(s->tabs, 0, (size_t)s->cols);
     for (i = 0; i < s->cols; i += 8)
         s->tabs[i] = 1;
@@ -154,6 +155,10 @@ void aqt_screen_resize(AQTScreen *s, int cols, int rows)
     if (keepScroll < 0) keepScroll = 0;
     n.head = 0;
     n.count = keepScroll + rows;
+    /* Blank rows exposed by growing the screen must get sequence numbers
+       after all existing lines; otherwise they collide with copied lines
+       and selection seq lookups stop being monotonic. */
+    n.nextSeq = s->nextSeq;
     for (i = 0; i < n.count; i++) {
         AQTLine *nl = &n.lines[i];
         int src = visibleStart - keepScroll + i;
@@ -189,6 +194,7 @@ void aqt_screen_resize(AQTScreen *s, int cols, int rows)
     n.insertMode = s->insertMode;
     n.nextSeq = s->nextSeq > n.nextSeq ? s->nextSeq : n.nextSeq;
     n.appended = s->appended;
+    n.savedAutowrap = s->savedAutowrap;
     for (j = 0; j < cols; j++)
         n.tabs[j] = (j < s->cols) ? s->tabs[j] : ((j % 8) == 0);
     aqt_screen_free(s);
@@ -642,9 +648,10 @@ char *aqt_screen_copy_selection(AQTScreen *s, uint64_t aSeq, int aCol,
     }
     ai = aqt_screen_find_seq(s, aSeq);
     bi = aqt_screen_find_seq(s, bSeq);
-    if (ai < 0 || bi < 0) return NULL;
+    if (ai < 0 || bi < 0 || bi < ai) return NULL;
 
-    cap = (bi - ai + 2) * (s->cols + 2);
+    /* Every cell may hold a 2-unit surrogate pair, plus one newline. */
+    cap = (bi - ai + 1) * (s->cols * 2 + 1) + 1;
     buf = (uint16_t *)malloc((size_t)cap * sizeof(uint16_t));
     if (!buf) return NULL;
 

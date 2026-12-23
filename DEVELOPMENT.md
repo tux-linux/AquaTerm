@@ -47,8 +47,13 @@ selection copy.
 ### PTY session
 
 `AQTSession` calls `forkpty()` with `xterm-256color`, `COLORTERM=truecolor`,
-`TERM_PROGRAM=AquaTerm`, and a UTF-8 locale if none is set. The child execs
-the requested shell as a login shell (`-bash`). The parent:
+`TERM_PROGRAM=AquaTerm`, a UTF-8 locale if none is set, and prepends
+`Contents/Resources/bin` to `PATH`. The child execs the requested shell as a
+login shell (`-bash`), with two exceptions: `tcsh`/`csh` run as non-login
+interactive shells (10.1's `/etc/csh.login` replaces `PATH`), and fish runs
+with `--init-command` to re-prepend the bundled bin after fish config and
+`fish_user_paths` (Tiger's `/opt/local/bin/ssh` otherwise outranks it). The
+parent:
 
 - sets the master fd non-blocking;
 - creates a self-pipe for wakeups;
@@ -211,7 +216,11 @@ window itself uses the standard gray Aqua title bar.
 `AQTTheme` builds Light and Dark palettes once and caches them. Cells store
 either a palette index, `AQT_RGB(r,g,b)`, or `AQT_COLOR_DEFAULT`; the view
 resolves them lazily. Selection colors, cursor color, and reverse video are
-handled at draw time.
+handled at draw time. If a cell's effective background has too little contrast
+with the theme's cursor color (for example a dark TUI painting explicit cell
+backgrounds under the Light theme), the cursor falls back to the cell's
+foreground color or an opposite-luminance color, and the block-cursor glyph is
+drawn in the cell background color.
 
 Custom themes live in `~/Library/Application Support/AquaTerm/Themes/*.theme`.
 `+themeNames` scans the folder; `-initWithName:` starts from Light (or Dark if
@@ -304,6 +313,119 @@ Mac with its host compiler, so parser/screen bugs can be reproduced without a
 PowerPC VM. The AppKit app itself still has to be built on the target OS
 (the 10.1/10.4 toolchains are not available on modern macOS).
 
+### Deploying from a modern Mac
+
+`scripts/deploy-ppc.sh` pushes the current source tree to a Puma or Tiger
+host, builds there, and installs `~/Applications/AquaTerm.app` (modeled on
+AquaTeX's deploy script):
+
+```sh
+AQT_SSH_PASS=password sh scripts/deploy-ppc.sh nicolas@192.168.64.2  # Puma
+AQT_SSH_PASS=password sh scripts/deploy-ppc.sh nicolas@192.168.1.32  # Tiger
+```
+
+The target needs no git, only its stock developer tools. `sshpass` is needed
+on the modern Mac only when `AQT_SSH_PASS` is used. The script opens one
+legacy-algorithm SSH ControlMaster (or reuses one via `AQT_SSH_SOCKET`),
+checks that the target's `vendor/openssh/{puma,tiger}/bin/ssh` exists locally,
+packs a clean `ustar` source archive, uploads it over SSH with a byte-count
+check, replaces `~/Development/AquaTerm` on the target with the uploaded
+snapshot, detects the target OS from `uname -r`, runs `./build.sh 10.1` or
+`./build.sh 10.4`, and copies the built app to `~/Applications/AquaTerm.app`.
+Build output is saved on the target as `/tmp/aquaterm-build.log`.
+
+If the local OpenSSH bundle is missing, the script exits with the matching
+`tools/build-openssh.sh --target ...` command instead of deploying an app
+without bundled OpenSSH. Other environment overrides are `AQT_DEPLOY_HOST`
+(default host when no argument is given), `AQT_SSH_OPTS`, `AQT_REMOTE_SRC`
+(default `~/Development/AquaTerm`), and `AQT_REMOTE_APP_DIR` (default
+`~/Applications`).
+
+## Bundled OpenSSH
+
+`AquaTerm.app` ships pinned current OpenSSH client binaries (`10.6p2`) for
+each target. At session start `AQTSession` prepends
+`Contents/Resources/bin` to the child
+shell's existing `PATH` (only when `Contents/Resources/bin/ssh` is
+executable), so `ssh`/`scp`/`sftp`/`ssh-keygen`/`ssh-agent`/`ssh-add`/
+`ssh-keyscan`/`ssh-copy-id` resolve to the bundled versions. `ssh-copy-id` is
+OpenSSH's `contrib/ssh-copy-id` shell script rather than a compiled binary.
+The Puma bundle also includes a minimal `mktemp` helper because 10.1 has no
+`mktemp(1)` and `ssh-copy-id` needs `mktemp -d`. `tcsh`/`csh` are started as
+non-login interactive shells because 10.1's `/etc/csh.login` replaces `PATH`;
+they still read `/etc/csh.cshrc` and `~/.tcshrc`. `fish` is started with
+`--init-command` to prepend the bundled directory again after fish processes
+its config and `fish_user_paths`, so `/opt/local/bin` or `/usr/bin` cannot
+outrank the bundled clients. The binaries are statically linked against
+crypto and zlib and depend only on `/usr/lib/libSystem.B.dylib` on Tiger (and
+the equivalent system library on Puma).
+
+They live in `vendor/openssh/{tiger,puma}/bin`, with license files (`LICENSE*`)
+and a `VERSION` note alongside. `build.sh` copies the selected target's
+binaries into `Contents/Resources/bin` and its licenses into
+`Contents/Resources/openssh/`.
+
+To rebuild them, run `tools/build-openssh.sh` on a modern Mac with SSH access
+to the two PowerPC build VMs. It fetches and caches the source tarballs on the
+host, builds on each VM, and downloads the stripped binaries into `vendor/`:
+
+```sh
+tools/build-openssh.sh                 # pinned release, both targets
+tools/build-openssh.sh --target tiger  # only Tiger (10.4)
+tools/build-openssh.sh --target puma   # only Puma (10.1)
+tools/build-openssh.sh --latest        # opt-in: newest upstream release
+tools/build-openssh.sh --version 10.6p2
+```
+
+The default is the pinned, known-working OpenSSH `10.6p2` (with its SHA-256
+checked). `--latest` is deliberately opt-in because a newer upstream release
+may not build on 10.1/10.4; use it to test new releases, not as the default.
+`--jobs N` controls parallel make. Hosts and SSH options can be overridden
+with `AQT_TIGER_HOST`, `AQT_PUMA_HOST`, `AQT_TIGER_SSH_OPTS`,
+`AQT_PUMA_SSH_OPTS` (or `AQT_SSH_OPTS`), e.g.
+`AQT_TIGER_SSH_OPTS="-S /tmp/tiger.sock" tools/build-openssh.sh`.
+
+Target specifics:
+
+- **Tiger (10.4):** uses the static OpenSSL 3.x, zlib,
+  `libMacportsLegacySupport.a` and `libgcc.a` installed under `/opt/local`.
+  `tools/openssh/tiger-compat.h` is force-included for missing 10.4/SDK
+  declarations (`openat`, `clock_gettime`, `getline`, `strndup`, etc.). The
+  crypto/channel link lines keep those support archives after `-lcrypto -lz`.
+  The build is configured with `--sysconfdir=/etc`, so the existing
+  `/etc/ssh_config` (and `/etc/ssh_config.d` if configured there) is honored.
+- **Puma (10.1):** uses the PowerPC GCC 3.3.6 compiler from
+  `~/Development/aqx/toolchain` (with 10.1's system `ar`/`ranlib`). Because
+  10.1's OpenSSL 0.9.6b is too old, the script builds static LibreSSL 4.4.1
+  `libcrypto` and zlib 1.3.1 there. Puma compatibility patches are applied
+  from `tools/openssh/puma/`: `OSByteOrder.h` (big-endian byte order macros),
+  `patch-libressl.sh` (header/type shims, internal `getnameinfo`/
+  `inet_pton`/`inet_ntop` and 64-bit `strtoq` fallbacks, `/dev/urandom`
+  entropy, no `pthread_atfork`), and `puma-compat.h` (`socklen_t`, system
+  `CIRCLEQ`/`ctype` declarations, `_NSIG` for OpenSSH). OpenSSH's configure
+  probes are pointed at the explicit static archives because 10.1's `ld`
+  does not support `-search_paths_first` and would otherwise pick the old
+  system `libcrypto`/`libz` dylibs. The generated libcrux ML-KEM/ML-DSA code
+  is compiled at `-O1` because GCC 3.3.6 miscompiles ML-KEM decapsulation at
+  `-O2` on PowerPC. The Puma VM is single-CPU and often emulated, so LibreSSL
+  is compiled at `-O1`; a full build takes a while. 10.1 lacks
+  `clock_gettime()`, and OpenSSH's `gettimeofday()` monotime fallback becomes
+  negative when the VM clock is set before 1970; since 0.0 is used as an unset
+  channel deadline, every SSH session passed a huge timeout to `select()`,
+  which returns `EINVAL` and makes ssh exit with `poll: Invalid argument`.
+  `tools/openssh/puma/puma-monotime.h` switches that fallback to
+  `mach_absolute_time()`, and `patch-monotime.awk` applies it to `misc.c`.
+  10.1's zsh-based `/bin/sh` also rejects autoconf's `if (exec 3>&2)`; the
+  LibreSSL/OpenSSH configure scripts are patched to `if (: 3>&2)`. Old Puma curl cannot do
+  modern HTTPS, which is why the host downloads and uploads tarballs. The
+  Puma build is also configured with `--sysconfdir=/etc` to use
+  `/etc/ssh_config`.
+
+License texts copied next to each target's binaries come from the OpenSSH
+release (`LICENSE`), plus `tools/openssh/licenses/LICENSE.openssl` (Tiger),
+`LICENSE.libressl` (Puma), and `LICENSE.zlib` (both). Keep these in sync if
+the pinned dependency versions change.
+
 ## Testing
 
 - Core tests:
@@ -311,6 +433,12 @@ PowerPC VM. The AppKit app itself still has to be built on the target OS
   ```sh
   gcc -O2 -Isrc tests/vt_test.c src/AQTScreen.c src/AQTVT.c -o /tmp/vt_test
   /tmp/vt_test
+  ```
+
+- Bundled OpenSSH Puma compatibility patches (monotime / pre-1970 clock bug):
+
+  ```sh
+  sh tests/openssh_puma_test.sh
   ```
 
 - Manual GUI smoke test on Tiger:
@@ -445,6 +573,34 @@ These shortcuts saved the most time while debugging the Puma port:
   `NSNoTabsNoBorder` and it fills the content view; switch back for multiple
   tabs. Newly exposed columns and the reattached page both need the resize +
   display handling above.
+- Puma's `CGContextShowTextAtPoint` fast path must reset the CG text matrix
+  with `CGContextSetTextMatrix` before **every** ASCII run. It advances the
+  matrix, so without the reset consecutive one-cell runs (for example colored
+  TUI spans in opencode) drift across the row and look mangled. Also invalidate
+  the cached CG font/color after custom box-character fills.
+- Switching the terminal to or from the alternate screen must mark all rows of
+  the new screen dirty (`vt_set_alt`). The renderer only repaints dirty rows;
+  otherwise leaving a full-screen TUI (opencode, fish's temporary probe) leaves
+  stale alternate-screen pixels over the restored shell. `CSI ? u` is a Kitty
+  keyboard-protocol query and must not be treated as cursor restore (`CSI u`).
+- Private `CSI ? Pm s` / `CSI ? Pm r` save and restore DEC private modes (the
+  Homebrew progress spinner uses `?7s`/`?7l` around its no-wrap progress line,
+  then `?7h`/`?7r`), not the cursor or scroll region. Treating `CSI ?7r` as
+  `CSI r` set a scroll region starting at row 7 and homed the cursor, so brew
+  output overwrote earlier shell lines. Private `s`/`r` now only save/restore
+  autowrap; `CSI s`/`CSI r` still handle cursor and scroll margins.
+- Sequence numbers must stay strictly increasing across the line ring,
+  including blank rows exposed by growing the screen in `aqt_screen_resize`;
+  collision/out-of-order seq values can make selection seq lookup return an
+  invalid range. `aqt_screen_copy_selection` also sizes its UTF-16 buffer for
+  up to two units per cell (surrogate pairs) plus newlines, not one unit per
+  cell. ASan fuzzing the parser/resize/selection paths caught the old overflow.
+- Only plain `CSI ... m` is SGR. Fish sends `CSI > 4;1 m` to enable xterm
+  modifyOtherKeys; treating it as SGR left fish prompts bold+underlined. On
+  Puma that forced the slow AppKit attributed-text fallback on every cursor
+  blink, making the app appear hung after the next command. Other private
+  final bytes that collide with standard handlers must likewise be ignored or
+  handled as private sequences.
 
 ### Puma GUI testing over SSH
 
@@ -489,12 +645,13 @@ Launch the app detached from SSH with its output redirected (Puma's shell is
 Puma's old `scp` does not truncate an existing destination file: copying over
 a longer file leaves its old tail appended and breaks the next build. Always
 `rm -f` the target on the guest before `scp`, and compare `wc -c` on both
-sides afterwards. The same applies to the Puma `tar` upload used to deploy
-the app or source tree.
+sides afterwards. `scripts/deploy-ppc.sh` avoids `scp` by streaming the source
+tarball over SSH with `cat >`, verifying the byte count, and removing remote
+temp tarballs after extraction.
 
 **SSH/build loop used on Puma.** The 10.1 guest runs OpenSSH 2.9p2, so keep
 the legacy negotiation options and a persistent master socket for repeated
-commands:
+commands (the logic used by `scripts/deploy-ppc.sh`):
 
 ```sh
 sshpass -p "$PW" ssh -M -S /tmp/puma.sock -o ControlPersist=3600 \
@@ -505,12 +662,13 @@ sshpass -p "$PW" ssh -M -S /tmp/puma.sock -o ControlPersist=3600 \
 
 If commands hang, kill stale local `ssh`/master processes, remove the socket,
 and recreate the master; don't leave old background SSH commands running.
-Compile on the guest with `cd ~/Development && ./build.sh 10.1` (it uses
-Puma's system `cc` and needs no SDK). Launch the app detached with its log
-redirected (`tcsh`, so use `>&`, not `2>&1`):
+Compile on the guest with `cd ~/Development/AquaTerm && ./build.sh 10.1` (it
+uses Puma's system `cc` and needs no SDK), or from a modern Mac with
+`scripts/deploy-ppc.sh`. Launch the app detached with its log redirected
+(`tcsh`, so use `>&`, not `2>&1`):
 
 ```sh
-ssh ... 'cd ~/Development && ./build/AquaTerm.app/Contents/MacOS/AquaTerm >& /tmp/aquaterm.log'
+ssh ... 'cd ~/Development/AquaTerm && ./build/AquaTerm.app/Contents/MacOS/AquaTerm >& /tmp/aquaterm.log'
 ```
 
 Find the pid with `ps axww | grep "MacOS/AquaTerm" | grep -v grep` (Puma `ps`
@@ -526,7 +684,8 @@ to nest escaped globs through `tcsh` and `ssh` quotes (backslashes before
 spaces get eaten). Avoid a failing `kill` of a nonexistent pid in a tcsh
 one-liner; it can stop the rest of the command line — wrap cleanup in
 `sh -c` or kill only the live pids. When tarring from the modern Mac, use
-`COPYFILE_DISABLE=1 tar czf ...` to avoid `._*` AppleDouble files and
+`COPYFILE_DISABLE=1 COPY_EXTENDED_ATTRIBUTES_DISABLE=1 tar --format ustar -czf ...`
+(as `scripts/deploy-ppc.sh` does) to avoid `._*` AppleDouble files and
 `PaxHeader` directories; remove the remote tarball after extracting it.
 Clean up test PIDs, temp logs, and `Picture *.tiff` files after validation.
 
@@ -545,9 +704,10 @@ retested on that host. For copy-only deployment, make a clean tar with
    the project's author/committer convention.
 2. Build both targets on their real OSes: `./build.sh 10.4` on Tiger
    (PowerBook G4, 10.4.11, gcc 4.0.1 + `MacOSX10.4u.sdk`) and
-   `./build.sh 10.1` on Puma. Kill a running old copy first if it holds
-   `build/AquaTerm.app`. Confirm the packaged plist has the new version and
-   `LSMinimumSystemVersion` `10.4` (Tiger) or `10.1` (Puma).
+   `./build.sh 10.1` on Puma (or run `scripts/deploy-ppc.sh` against each
+   host). Kill a running old copy first if it holds `build/AquaTerm.app`.
+   Confirm the packaged plist has the new version and `LSMinimumSystemVersion`
+   `10.4` (Tiger) or `10.1` (Puma).
 3. Stage each `AquaTerm.app` at the zip root and package with executable
    permissions preserved, e.g.
    `(cd staging/tiger && zip -qrX ../AquaTerm-X.Y-tiger-ppc.zip AquaTerm.app)`.
@@ -592,3 +752,5 @@ retested on that host. For copy-only deployment, make a clean tar with
 | `src/AQTPreferencesController.m` | preferences UI and defaults |
 | `src/AQTAppDelegate.m` | menus, window lifecycle, demo mode |
 | `src/main.m` | startup and default values |
+| `scripts/deploy-ppc.sh` | modern-Mac SSH deploy/build/install to Puma/Tiger |
+| `tools/build-openssh.sh` | fetch and build bundled OpenSSH on the PowerPC VMs |
